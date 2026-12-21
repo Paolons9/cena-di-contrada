@@ -25,6 +25,9 @@ async function check() {
         ${b.status === "paid" ? `<p>Totale pagato: <b>${euro(b.amountCents)}</b>.</p>` : `<p>Il pagamento si fa in contrada.</p>`}
         <p style="text-align:center"><img src="${b.qr}" width="200" height="200" alt="Codice QR del biglietto"><br><b style="font-size:22px;letter-spacing:3px">${esc(b.code)}</b></p>
         <p class="muted">${b.emailSent ? "Ti abbiamo mandato i biglietti a " + esc(b.email) + ". " : ""}Mostra questo codice all'ingresso (va bene anche uno screenshot).</p>
+        <p style="text-align:center"><a class="p" style="display:inline-block;padding:12px 18px;border-radius:10px;text-decoration:none" href="/api/booking/${encodeURIComponent(b.code)}/pdf" target="_blank">Scarica i biglietti (PDF)</a></p>
+        <h2 style="margin:18px 0 6px">${b.seats.length > 1 ? "I vostri posti sono qui" : "Il tuo posto è qui"}</h2>
+        <img src="/api/booking/${encodeURIComponent(b.code)}/map.png" alt="Cartina con i posti evidenziati" style="width:100%;max-width:520px;border-radius:10px">
         <p><a class="g2" href="/">Torna alla cartina</a></p>`;
     } else if (b.status === "pending" && tries++ < 10) {
       setTimeout(check, 2000);

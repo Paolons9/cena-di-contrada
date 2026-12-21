@@ -6,6 +6,8 @@ const { Pool } = require("pg");
 const LAYOUT = require("./public/layout.js");
 const QRCode = require("qrcode");
 const nodemailer = require("nodemailer");
+const PDFDocument = require("pdfkit");
+const { mapPng } = require("./mapimg");
 
 // ---------- Configurazione ----------
 const env = process.env;
@@ -20,6 +22,7 @@ const TICKETS = env.TICKETS_JSON ? JSON.parse(env.TICKETS_JSON) : [
 ];
 const TICKET = Object.fromEntries(TICKETS.map(t => [t.id, t]));
 const EVENT_NAME = env.EVENT_NAME || "Cena di Contrada";
+const EVENT_WHEN = env.EVENT_WHEN || "Venerdì 13 agosto 2027";
 const MAX_SEATS = Number(env.MAX_SEATS_PER_ORDER || 10);
 const CLOSES_AT = env.BOOKING_CLOSES_AT ? new Date(env.BOOKING_CLOSES_AT) : null;
 const HOLD_MINUTES = 32; // la sessione Stripe scade dopo 30 minuti (minimo consentito)
@@ -71,6 +74,18 @@ async function migrate() {
     );
     ALTER TABLE booking_seats ADD COLUMN IF NOT EXISTS guest_name TEXT;
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS ticket_sent_at TIMESTAMPTZ;
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS pay_method TEXT;
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS sold_by TEXT;
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS sold_by_id INTEGER;
+    UPDATE bookings SET pay_method = CASE WHEN source = 'online' THEN 'carta' ELSE 'contanti' END WHERE pay_method IS NULL;
+    CREATE TABLE IF NOT EXISTS sellers (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      pass_hash TEXT NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT true,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS sellers_name ON sellers (lower(name));
     CREATE INDEX IF NOT EXISTS booking_seats_booking ON booking_seats(booking_id);
     CREATE INDEX IF NOT EXISTS bookings_pending ON bookings(expires_at) WHERE status = 'pending';
   `);
@@ -88,7 +103,7 @@ const newCode = () => {
 
 // Inserisce la prenotazione e blocca i posti in un'unica transazione.
 // Se anche un solo posto è già preso, annulla tutto e restituisce i posti in conflitto.
-async function createBooking({ seats, name, email, phone, notes, source, status, expiresAt }) {
+async function createBooking({ seats, name, email, phone, notes, source, payMethod, soldBy, soldById, status, expiresAt }) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -96,9 +111,9 @@ async function createBooking({ seats, name, email, phone, notes, source, status,
     const code = newCode();
     const amount = seats.reduce((a, s) => a + s.cents, 0);
     const { rows: [b] } = await client.query(
-      `INSERT INTO bookings (code,name,email,phone,notes,source,status,amount_cents,expires_at,paid_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $7 = 'paid' THEN now() END) RETURNING id, code`,
-      [code, name, email || null, phone || null, notes || null, source, status, amount, expiresAt || null]);
+      `INSERT INTO bookings (code,name,email,phone,notes,source,status,amount_cents,expires_at,paid_at,pay_method,sold_by,sold_by_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $7 = 'paid' THEN now() END, $10, $11, $12) RETURNING id, code`,
+      [code, name, email || null, phone || null, notes || null, source, status, amount, expiresAt || null, payMethod, soldBy || null, soldById || null]);
     const { rows } = await client.query(
       `INSERT INTO booking_seats (seat_id, booking_id, ticket, price_cents, guest_name)
        SELECT * FROM unnest($1::text[], array_fill($2::int, ARRAY[$5::int]), $3::text[], $4::int[], $6::text[])
@@ -164,18 +179,27 @@ function rateLimit(key, limit, windowMs) {
 }
 setInterval(() => { const now = Date.now(); for (const [k, a] of hits) if (!a.some(t => now - t < 3600e3)) hits.delete(k); }, 600e3).unref();
 
-// Sessione admin: cookie firmato con scadenza.
+// Sessione admin: cookie firmato con scadenza. uid 0 = amministratore principale (ADMIN_PASSWORD), altri = venditori.
+const ADMIN_USER = (env.ADMIN_USER || "admin").trim();
 const sign = v => crypto.createHmac("sha256", SESSION_SECRET).update(v).digest("hex");
-function adminToken() { const exp = String(Date.now() + 12 * 3600e3); return exp + "." + sign(exp); }
-function isAdmin(req) {
+function adminToken(uid) { const v = uid + "." + (Date.now() + 12 * 3600e3); return v + "." + sign(v); }
+const safeEq = (x, y) => { const a = Buffer.from(String(x)), b = Buffer.from(String(y)); return a.length === b.length && crypto.timingSafeEqual(a, b); };
+function hashPass(pw) { const salt = crypto.randomBytes(16).toString("hex"); return salt + ":" + crypto.scryptSync(pw, salt, 32).toString("hex"); }
+function checkPass(pw, stored) { const [salt, h] = String(stored).split(":"); return !!h && safeEq(crypto.scryptSync(pw, salt, 32).toString("hex"), h); }
+async function getAdmin(req) {
   const m = /(?:^|;\s*)adm=([^;]+)/.exec(req.headers.cookie || "");
-  if (!m || !ADMIN_PASSWORD) return false;
-  const [exp, sig] = decodeURIComponent(m[1]).split(".");
-  if (!exp || !sig || Number(exp) < Date.now()) return false;
-  const a = Buffer.from(sig), b = Buffer.from(sign(exp));
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (!m || !ADMIN_PASSWORD) return null;
+  const [uid, exp, sig] = decodeURIComponent(m[1]).split(".");
+  if (!uid || !exp || !sig || Number(exp) < Date.now() || !safeEq(sig, sign(uid + "." + exp))) return null;
+  if (uid === "0") return { id: 0, name: ADMIN_USER, master: true };
+  const { rows: [u] } = await pool.query(`SELECT id, name FROM sellers WHERE id = $1 AND active`, [Number(uid)]);
+  return u ? { id: u.id, name: u.name, master: false } : null;
 }
-const requireAdmin = (req, res, next) => (isAdmin(req) ? next() : res.status(401).json({ error: "Accesso richiesto." }));
+const requireAdmin = (req, res, next) => getAdmin(req).then(u => {
+  if (!u) return res.status(401).json({ error: "Accesso richiesto." });
+  req.admin = u; next();
+}, next);
+const requireMaster = (req, res, next) => (req.admin?.master ? next() : res.status(403).json({ error: "Solo l'amministratore principale può farlo." }));
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // ---------- App ----------
@@ -234,7 +258,7 @@ app.post("/api/checkout", wrap(async (req, res) => {
 
   const status = stripe ? "pending" : "reserved";
   const expiresAt = stripe ? new Date(Date.now() + HOLD_MINUTES * 60e3) : null;
-  const b = await createBooking({ seats, name, email, phone, source: "online", status, expiresAt });
+  const b = await createBooking({ seats, name, email, phone, source: "online", payMethod: "carta", status, expiresAt });
   if (b.conflict) return res.status(409).json({ error: "Alcuni posti sono appena stati presi da qualcun altro.", taken: b.conflict });
   if (!stripe) { sendTicket(b.id); return res.json({ url: `${BASE_URL}/grazie.html?code=${b.code}` }); }
 
@@ -301,7 +325,7 @@ app.get("/api/booking/:code", wrap(async (req, res) => {
   const t = await ticketData(b.id);
   res.set("Cache-Control", "no-store");
   res.json({ code: b.code, name: b.name, status: b.status, amountCents: b.amount_cents, event: EVENT_NAME, email: maskEmail(b.email),
-    seats: t.seats, qr: await QRCode.toDataURL(b.code, { margin: 1, width: 220 }), emailSent: !!b.ticket_sent_at });
+    seats: t.seats, qr: await QRCode.toDataURL(b.code, { margin: 1, width: 400 }), emailSent: !!b.ticket_sent_at });
 }));
 
 async function ticketData(bookingId) {
@@ -314,6 +338,36 @@ async function ticketData(bookingId) {
 const maskEmail = e => (e ? e.replace(/^(.).*?(.)?@/, (m, a, z) => a + "•••" + (z || "") + "@") : "");
 const escHtml = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Biglietto PDF: una pagina per ogni persona, con QR, tavolo, posto e nome.
+async function ticketPdf(b, seats) {
+  const qr = await QRCode.toBuffer(b.code, { margin: 1, width: 400 });
+  const logo = path.join(__dirname, "public", "scudo.png");
+  const maps = seats.map(s => mapPng([s.id], 500));
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: "A5", margin: 24, info: { Title: EVENT_NAME + " - " + b.code } });
+    const out = []; doc.on("data", c => out.push(c)); doc.on("end", () => resolve(Buffer.concat(out))); doc.on("error", reject);
+    const W = doc.page.width, red = "#9b1b1e";
+    seats.forEach((s, i) => {
+      if (i) doc.addPage();
+      const [t, n] = s.id.split("-");
+      doc.rect(0, 0, W, 74).fill(red);
+      try { doc.image(logo, 20, 12, { height: 50 }); } catch {}
+      doc.fill("#fff").font("Helvetica-Bold").fontSize(18).text(EVENT_NAME, 82, 18, { width: W - 100 });
+      doc.font("Helvetica").fontSize(11).text(EVENT_WHEN, 82, 42, { width: W - 100 });
+      doc.fill("#1d1d1b").font("Helvetica-Bold").fontSize(26).text(`Tavolo ${t} · Posto ${n}`, 24, 92, { width: W - 48, align: "center" });
+      doc.font("Helvetica").fontSize(16).text(s.guest || b.name, 24, 126, { width: W - 48, align: "center" });
+      doc.fill("#666").fontSize(11).text(s.ticket, 24, 148, { width: W - 48, align: "center" });
+      // sinistra: QR e codice; destra: cartina con il posto
+      const top = 176, mapW = 190;
+      doc.image(qr, 30, top + 20, { width: 160 });
+      doc.fill("#1d1d1b").font("Helvetica-Bold").fontSize(17).text(b.code, 20, top + 188, { width: 180, align: "center", characterSpacing: 2 });
+      doc.fill("#666").font("Helvetica").fontSize(9).text(`Biglietto ${i + 1} di ${seats.length}\nintestato a ${b.name}\n\nMostra questo biglietto all'ingresso, dal telefono o stampato.`, 20, top + 214, { width: 180, align: "center" });
+      doc.image(maps[i], W - mapW - 22, top, { width: mapW });
+    });
+    doc.end();
+  });
+}
+
 // Manda il biglietto per email una sola volta (se l'SMTP è configurato e c'è un indirizzo).
 async function sendTicket(bookingId) {
   try {
@@ -325,22 +379,26 @@ async function sendTicket(bookingId) {
     const { b, seats } = await ticketData(bookingId);
     const qr = await QRCode.toBuffer(b.code, { margin: 1, width: 260 });
     const rowsHtml = seats.map(s => `<tr><td style="padding:6px 10px;border-bottom:1px solid #eee"><b>Tavolo ${escHtml(s.id.split("-")[0])}</b>, posto ${escHtml(s.id.split("-")[1])}</td><td style="padding:6px 10px;border-bottom:1px solid #eee">${escHtml(s.guest)}</td><td style="padding:6px 10px;border-bottom:1px solid #eee;color:#666">${escHtml(s.ticket)}</td></tr>`).join("");
-    const paidLine = b.status === "paid" ? `Totale pagato: <b>${(b.amount_cents / 100).toFixed(2).replace(".", ",")} €</b>` : "Il pagamento si fa in contrada.";
+    const paidLine = b.status === "paid" ? `Totale pagato: <b>${(b.amount_cents / 100).toFixed(2).replace(".", ",")} €</b>` : "Prenotazione di prova (non pagata).";
+    const pdf = await ticketPdf(b, seats);
+    const map = mapPng(seats.map(s => s.id), 600);
     await mailer.sendMail({
       from: MAIL_FROM, to: b.email,
       subject: `I tuoi biglietti - ${EVENT_NAME} (codice ${b.code})`,
       text: `Ciao ${b.name},\n\necco i tuoi biglietti per la ${EVENT_NAME}.\nCodice: ${b.code}\n\n` +
         seats.map(s => `${seatLabel(s.id)} - ${s.guest} (${s.ticket})`).join("\n") +
-        `\n\nMostra questa email all'ingresso. Biglietto online: ${BASE_URL}/grazie.html?code=${b.code}`,
+        `\n\nIn allegato i biglietti in PDF, da mostrare all'ingresso. Biglietto online: ${BASE_URL}/grazie.html?code=${b.code}`,
       html: `<div style="font-family:system-ui,Arial,sans-serif;max-width:560px;margin:auto;color:#1d1d1b">
         <h2 style="margin:0 0 6px">${escHtml(EVENT_NAME)}</h2>
-        <p>Ciao ${escHtml(b.name)}, ecco i tuoi biglietti. Mostra questa email all'ingresso.</p>
+        <p>Ciao ${escHtml(b.name)}, in allegato trovi i biglietti in PDF (uno per persona). All'ingresso basta mostrarli dal telefono o stampati.</p>
         <p style="text-align:center"><img src="cid:qr" width="200" height="200" alt="QR"><br>
         <span style="font-size:22px;letter-spacing:3px;font-weight:700">${escHtml(b.code)}</span></p>
         <table style="width:100%;border-collapse:collapse;font-size:15px">${rowsHtml}</table>
         <p>${paidLine}</p>
+        <h3 style="margin:18px 0 6px">${seats.length > 1 ? "I vostri posti sono qui" : "Il tuo posto è qui"}</h3>
+        <p style="text-align:center;margin:0"><img src="cid:map" width="100%" style="max-width:520px;height:auto;border-radius:8px" alt="Cartina con i posti evidenziati"></p>
         <p style="color:#666;font-size:13px">Biglietto online: <a href="${BASE_URL}/grazie.html?code=${b.code}">${BASE_URL}/grazie.html?code=${b.code}</a></p></div>`,
-      attachments: [{ filename: "qr.png", content: qr, cid: "qr" }],
+      attachments: [{ filename: "qr.png", content: qr, cid: "qr" }, { filename: "cartina.png", content: map, cid: "map" }, { filename: `biglietti-${b.code}.pdf`, content: pdf, contentType: "application/pdf" }],
     });
   } catch (e) {
     console.error("Invio biglietto fallito:", e.message);
@@ -352,24 +410,30 @@ const seatLabel = id => "Tavolo " + id.replace("-", " posto ");
 const sortSeats = a => a.sort((x, y) => { const [t1, n1] = x.split("-").map(Number), [t2, n2] = y.split("-").map(Number); return t1 - t2 || n1 - n2; });
 
 // ---------- Admin (tablet) ----------
-app.post("/api/admin/login", (req, res) => {
+app.post("/api/admin/login", wrap(async (req, res) => {
   if (rateLimit("lg:" + req.ip, 10, 900e3)) return res.status(429).json({ error: "Troppi tentativi, riprova tra 15 minuti." });
-  const p = Buffer.from(String(req.body.password || "")), q = Buffer.from(ADMIN_PASSWORD);
-  if (!ADMIN_PASSWORD || p.length !== q.length || !crypto.timingSafeEqual(p, q)) return res.status(401).json({ error: "Password errata." });
-  res.cookie("adm", adminToken(), { httpOnly: true, sameSite: "strict", secure: req.secure, maxAge: 12 * 3600e3, path: "/" });
+  const user = clean(req.body.user, 60), pw = String(req.body.password || "");
+  let uid = null;
+  if (ADMIN_PASSWORD && user.toLowerCase() === ADMIN_USER.toLowerCase() && safeEq(pw, ADMIN_PASSWORD)) uid = 0;
+  else if (ADMIN_PASSWORD && user) {
+    const { rows: [u] } = await pool.query(`SELECT id, pass_hash FROM sellers WHERE lower(name) = lower($1) AND active`, [user]);
+    if (u && checkPass(pw, u.pass_hash)) uid = u.id;
+  }
+  if (uid === null) return res.status(401).json({ error: "Utente o password errati." });
+  res.cookie("adm", adminToken(uid), { httpOnly: true, sameSite: "strict", secure: req.secure, maxAge: 12 * 3600e3, path: "/" });
   res.json({ ok: true });
-});
+}));
 app.post("/api/admin/logout", (req, res) => { res.clearCookie("adm", { path: "/" }); res.json({ ok: true }); });
 
 app.get("/api/admin/seats", requireAdmin, wrap(async (req, res) => {
   await purgeExpired();
   const { rows } = await pool.query(`
-    SELECT s.seat_id, s.ticket, s.guest_name, b.code, b.name, b.email, b.phone, b.notes, b.source, b.status, b.created_at
+    SELECT s.seat_id, s.ticket, s.guest_name, b.code, b.name, b.email, b.phone, b.notes, b.source, b.status, b.created_at, b.pay_method, b.sold_by, b.sold_by_id, s.price_cents
     FROM booking_seats s JOIN bookings b ON b.id = s.booking_id`);
   const seats = {};
-  for (const r of rows) seats[r.seat_id] = { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, status: r.status, at: r.created_at };
+  for (const r of rows) seats[r.seat_id] = { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, cents: r.price_cents, status: r.status, at: r.created_at };
   res.set("Cache-Control", "no-store");
-  res.json({ seats, tickets: TICKETS, payments: !!stripe, mail: !!mailer, open: isOpen(), closesAt: CLOSES_AT });
+  res.json({ seats, me: req.admin, tickets: TICKETS, payments: !!stripe, mail: !!mailer, open: isOpen(), closesAt: CLOSES_AT });
 }));
 
 app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
@@ -377,9 +441,9 @@ app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
   if (error) return res.status(400).json({ error });
   const name = clean(req.body.name);
   if (!name) return res.status(400).json({ error: "Inserisci il nome." });
-  const source = req.body.source === "online" ? "online" : "cartaceo";
-  const status = req.body.paid ? "paid" : "reserved";
-  const b = await createBooking({ seats, name, email: clean(req.body.email, 160), phone: clean(req.body.phone, 40), notes: clean(req.body.notes, 300), source, status });
+  const payMethod = req.body.method === "sumup" ? "sumup" : "contanti";
+  const b = await createBooking({ seats, name, email: clean(req.body.email, 160), phone: clean(req.body.phone, 40), notes: clean(req.body.notes, 300),
+    source: "cartaceo", payMethod, soldBy: req.admin.name, soldById: req.admin.id, status: "paid" });
   if (b.conflict) return res.status(409).json({ error: "Posti già occupati: " + b.conflict.join(", "), taken: b.conflict });
   sendTicket(b.id);
   res.json({ ok: true, code: b.code });
@@ -387,6 +451,10 @@ app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
 
 app.post("/api/admin/release", requireAdmin, wrap(async (req, res) => {
   const seat = String(req.body.seat || "");
+  if (!req.admin.master) {
+    const { rows: [o] } = await pool.query(`SELECT b.sold_by_id FROM booking_seats s JOIN bookings b ON b.id = s.booking_id WHERE s.seat_id = $1`, [seat]);
+    if (o && o.sold_by_id !== req.admin.id) return res.status(403).json({ error: "Puoi liberare solo i posti che hai venduto tu. Chiedi all'amministratore." });
+  }
   const { rows: [r] } = await pool.query(`DELETE FROM booking_seats WHERE seat_id = $1 RETURNING booking_id`, [seat]);
   if (r) await pool.query(
     `UPDATE bookings SET amount_cents = COALESCE((SELECT sum(price_cents) FROM booking_seats WHERE booking_id = $1), 0),
@@ -408,34 +476,64 @@ app.post("/api/admin/resend", requireAdmin, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-app.post("/api/admin/paid", requireAdmin, wrap(async (req, res) => {
-  const code = clean(req.body.code, 20);
-  const paid = !!req.body.paid;
-  await pool.query(
-    `UPDATE bookings SET status = $2, paid_at = CASE WHEN $2 = 'paid' THEN now() END
-     WHERE code = $1 AND status IN ('paid','reserved') AND stripe_session_id IS NULL`, [code, paid ? "paid" : "reserved"]);
+app.get("/api/admin/sellers", requireAdmin, requireMaster, wrap(async (req, res) => {
+  const { rows } = await pool.query(`SELECT id, name, active FROM sellers ORDER BY lower(name)`);
+  res.json({ sellers: rows, master: ADMIN_USER });
+}));
+app.post("/api/admin/sellers", requireAdmin, requireMaster, wrap(async (req, res) => {
+  const id = Number(req.body.id) || 0, name = clean(req.body.name, 60), pw = String(req.body.password || "");
+  if (pw && pw.length < 6) return res.status(400).json({ error: "La password deve avere almeno 6 caratteri." });
+  if (!id) {
+    if (!name || !pw) return res.status(400).json({ error: "Servono nome e password." });
+    if (name.toLowerCase() === ADMIN_USER.toLowerCase()) return res.status(400).json({ error: "Nome già usato." });
+    const r = await pool.query(`INSERT INTO sellers (name, pass_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id`, [name, hashPass(pw)]);
+    if (!r.rowCount) return res.status(409).json({ error: "Esiste già un venditore con questo nome." });
+    return res.json({ ok: true });
+  }
+  if (pw) await pool.query(`UPDATE sellers SET pass_hash = $2 WHERE id = $1`, [id, hashPass(pw)]);
+  if (typeof req.body.active === "boolean") await pool.query(`UPDATE sellers SET active = $2 WHERE id = $1`, [id, req.body.active]);
   res.json({ ok: true });
 }));
 
 app.get("/api/admin/export.csv", requireAdmin, wrap(async (req, res) => {
   const { rows } = await pool.query(`
-    SELECT s.seat_id, s.ticket, s.guest_name, s.price_cents, b.code, b.name, b.email, b.phone, b.source, b.status, b.created_at, b.notes
+    SELECT s.seat_id, s.ticket, s.guest_name, s.price_cents, b.code, b.name, b.email, b.phone, b.pay_method, b.sold_by, b.status, b.created_at, b.notes
     FROM booking_seats s JOIN bookings b ON b.id = s.booking_id WHERE b.status <> 'pending'`);
   const order = sortSeats(rows.map(r => r.seat_id)), by = Object.fromEntries(rows.map(r => [r.seat_id, r]));
   const q = v => { let s = v == null ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-  const lines = [["Tavolo", "Posto", "Nome sul posto", "Biglietto", "Quota €", "Stato", "Prenotato da", "Email", "Telefono", "Origine", "Codice", "Data", "Note"].map(q).join(";")];
+  const lines = [["Tavolo", "Posto", "Nome sul posto", "Biglietto", "Quota €", "Stato", "Venduto da", "Pagamento", "Prenotato da", "Email", "Telefono", "Codice", "Data", "Note"].map(q).join(";")];
   for (const id of order) {
     const r = by[id], [t, n] = id.split("-");
     lines.push([t, n, r.guest_name, TICKET[r.ticket]?.label || r.ticket, (r.price_cents / 100).toFixed(2).replace(".", ","), STATUS_IT[r.status] || r.status,
-      r.name, r.email, r.phone, r.source, r.code, new Date(r.created_at).toLocaleString("it-IT", { timeZone: "Europe/Rome" }), r.notes].map(q).join(";"));
+      r.sold_by || (r.source === "online" ? "Online" : ""), METHOD_IT[r.pay_method] || r.pay_method, r.name, r.email, r.phone, r.code, new Date(r.created_at).toLocaleString("it-IT", { timeZone: "Europe/Rome" }), r.notes].map(q).join(";"));
   }
   res.set("Content-Type", "text/csv; charset=utf-8");
   res.set("Content-Disposition", 'attachment; filename="posti-cena-di-contrada.csv"');
   res.send("\uFEFF" + lines.join("\r\n"));
 }));
 
-const STATUS_IT = { paid: "Pagato", reserved: "Da pagare", cancelled: "Annullata" };
+const STATUS_IT = { paid: "Pagato", reserved: "Prova (non pagato)", cancelled: "Annullata" };
+const METHOD_IT = { carta: "Carta", contanti: "Contanti", sumup: "SumUp" };
 const countTickets = csv => { const c = {}; for (const t of (csv || "").split(",")) c[t] = (c[t] || 0) + 1; return Object.entries(c).map(([k, n]) => n + " " + (TICKET[k]?.label || k)).join(", "); };
+
+app.get("/api/booking/:code/map.png", wrap(async (req, res) => {
+  const { rows } = await pool.query(`SELECT s.seat_id FROM booking_seats s JOIN bookings b ON b.id = s.booking_id
+    WHERE b.code = $1 AND b.status IN ('paid','reserved')`, [String(req.params.code).toUpperCase().slice(0, 20)]);
+  if (!rows.length) return res.status(404).send("Biglietto non trovato.");
+  const only = String(req.query.seat || "");
+  const ids = rows.map(r => r.seat_id).filter(id => !only || id === only);
+  res.set("Content-Type", "image/png"); res.set("Cache-Control", "private, max-age=60");
+  res.send(mapPng(ids.length ? ids : rows.map(r => r.seat_id), 700));
+}));
+
+app.get("/api/booking/:code/pdf", wrap(async (req, res) => {
+  const { rows: [r] } = await pool.query(`SELECT id FROM bookings WHERE code = $1 AND status IN ('paid','reserved')`, [String(req.params.code).toUpperCase().slice(0, 20)]);
+  if (!r) return res.status(404).send("Biglietto non trovato.");
+  const { b, seats } = await ticketData(r.id);
+  res.set("Content-Type", "application/pdf");
+  res.set("Content-Disposition", `inline; filename="biglietti-${b.code}.pdf"`);
+  res.send(await ticketPdf(b, seats));
+}));
 
 app.get("/healthz", (req, res) => res.send("ok"));
 app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: "5m" }));

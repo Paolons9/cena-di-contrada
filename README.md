@@ -45,3 +45,11 @@ La cartina si può ingrandire/rimpicciolire (pulsanti, due dita, ctrl+rotella) e
 npm install
 DATABASE_URL=postgres://... ADMIN_PASSWORD=... node server.js
 ```
+
+## Venditori (tablet)
+
+- L'amministratore principale entra con utente `admin` (o il valore di `ADMIN_USER`) e la password `ADMIN_PASSWORD`.
+- Dal pulsante **Venditori** crea un accesso per ogni punto vendita (es. "Tabaccheria") con la sua password.
+- Ogni vendita dal tablet è sempre pagata (contanti o SumUp) e registra chi l'ha fatta: si vede nei totali, nel dettaglio del posto e nell'elenco Excel ("Venduto da").
+- Un venditore può liberare solo i posti venduti da lui; l'amministratore principale tutti.
+- Dopo la vendita il tablet mostra il biglietto a schermo intero (QR, posti, cartina) da fotografare, con "Stampa / PDF" per chi non ha il telefono.
