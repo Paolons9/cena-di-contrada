@@ -18,8 +18,16 @@ const TICKETS = env.TICKETS_JSON ? JSON.parse(env.TICKETS_JSON) : [
   { id: "intero", label: "Intero", cents: 2800, online: true },
   { id: "ridotto", label: "Ridotto 6-10 anni", cents: 1500, online: true },
   { id: "bambino", label: "Bambino 0-5 anni", cents: 0, online: true },
-  { id: "omaggio", label: "Omaggio", cents: 0, online: false },
+  // omaggi: solo nella vendita da Gestione Contrada
+  { id: "om_associazioni", label: "Omaggio Associazioni", cents: 0, online: false, portal: true },
+  { id: "om_gruppi", label: "Omaggio Gruppi", cents: 0, online: false, portal: true },
+  { id: "om_sponsor", label: "Omaggio Sponsor", cents: 0, online: false, portal: true },
+  { id: "om_altro", label: "Omaggio Altro", cents: 0, online: false, portal: true },
+  { id: "omaggio", label: "Omaggio", cents: 0, online: false, hidden: true },
 ];
+const GROUP_PORTAL = "Contrada Pila", GROUP_DIRECT = env.DIRECT_GROUP || "Tabaccheria Lauri";
+const groupName = g => (g === "Contrada" ? GROUP_PORTAL : g);
+const ticketsFor = me => TICKETS.filter(t => !t.hidden && (t.online || (me && me.master && t.portal)));
 const TICKET = Object.fromEntries(TICKETS.map(t => [t.id, t]));
 const EVENT_NAME = env.EVENT_NAME || "Cena di Contrada";
 const EVENT_WHEN = env.EVENT_WHEN || "Venerdì 13 agosto 2027";
@@ -87,6 +95,8 @@ async function migrate() {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS sellers_name ON sellers (lower(name));
     ALTER TABLE sellers ADD COLUMN IF NOT EXISTS soci BOOLEAN NOT NULL DEFAULT false;
+    ALTER TABLE booking_seats ADD COLUMN IF NOT EXISTS celiaco BOOLEAN NOT NULL DEFAULT false;
+    ALTER TABLE booking_seats ADD COLUMN IF NOT EXISTS lattosio BOOLEAN NOT NULL DEFAULT false;
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS sold_group TEXT;
     CREATE TABLE IF NOT EXISTS costs (
       id SERIAL PRIMARY KEY, voce TEXT NOT NULL, categoria TEXT, importo_cents INTEGER NOT NULL DEFAULT 0,
@@ -95,6 +105,8 @@ async function migrate() {
     CREATE TABLE IF NOT EXISTS workers (
       id SERIAL PRIMARY KEY, nome TEXT NOT NULL, telefono TEXT, note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    ALTER TABLE workers ADD COLUMN IF NOT EXISTS celiaco BOOLEAN NOT NULL DEFAULT false;
+    ALTER TABLE workers ADD COLUMN IF NOT EXISTS lattosio BOOLEAN NOT NULL DEFAULT false;
     CREATE TABLE IF NOT EXISTS roles (id SERIAL PRIMARY KEY, nome TEXT NOT NULL, note TEXT);
     CREATE UNIQUE INDEX IF NOT EXISTS roles_nome ON roles (lower(nome));
     CREATE TABLE IF NOT EXISTS worker_roles (
@@ -131,10 +143,11 @@ async function createBooking({ seats, name, email, phone, notes, source, payMeth
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $7 = 'paid' THEN now() END, $10, $11, $12, $13) RETURNING id, code`,
       [code, name, email || null, phone || null, notes || null, source, status, amount, expiresAt || null, payMethod, soldBy || null, soldById || null, soldGroup || (source === "online" ? "Online" : null)]);
     const { rows } = await client.query(
-      `INSERT INTO booking_seats (seat_id, booking_id, ticket, price_cents, guest_name)
-       SELECT * FROM unnest($1::text[], array_fill($2::int, ARRAY[$5::int]), $3::text[], $4::int[], $6::text[])
+      `INSERT INTO booking_seats (seat_id, booking_id, ticket, price_cents, guest_name, celiaco, lattosio)
+       SELECT * FROM unnest($1::text[], array_fill($2::int, ARRAY[$5::int]), $3::text[], $4::int[], $6::text[], $7::bool[], $8::bool[])
        ON CONFLICT (seat_id) DO NOTHING RETURNING seat_id`,
-      [seats.map(s => s.id), b.id, seats.map(s => s.ticket), seats.map(s => s.cents), seats.length, seats.map(s => s.guest || null)]);
+      [seats.map(s => s.id), b.id, seats.map(s => s.ticket), seats.map(s => s.cents), seats.length, seats.map(s => s.guest || null),
+       seats.map(s => !!s.cel), seats.map(s => !!s.lat)]);
     if (rows.length !== seats.length) {
       await client.query("ROLLBACK");
       const got = new Set(rows.map(r => r.seat_id));
@@ -168,18 +181,18 @@ const clean = (v, max = 120) => (typeof v === "string" ? v.trim().slice(0, max) 
 const isOpen = () => !CLOSES_AT || Date.now() < CLOSES_AT.getTime();
 
 // Accetta [{id:"5-3", ticket:"intero"}, ...] e restituisce i posti con il prezzo.
-function parseSeats(list, max, onlineOnly, needNames) {
+function parseSeats(list, max, allowed, needNames) {
   if (!Array.isArray(list) || !list.length) return { error: "Seleziona almeno un posto." };
   const seen = new Set(), seats = [];
   for (const item of list) {
     const id = String(item && item.id), t = TICKET[item && item.ticket];
     if (!LAYOUT.isSeat(id)) return { error: "Posto non valido." };
-    if (!t || (onlineOnly && !t.online)) return { error: "Tipo di biglietto non valido." };
+    if (!t || !allowed(t)) return { error: "Tipo di biglietto non valido." };
     if (seen.has(id)) continue;
     const guest = clean(item.guest, 80);
     if (needNames && guest.length < 2) return { error: `Scrivi il nome di chi siede al posto ${seatLabel(id)}.` };
     seen.add(id);
-    seats.push({ id, ticket: t.id, cents: t.cents, guest });
+    seats.push({ id, ticket: t.id, cents: t.cents, guest, cel: !!item.cel, lat: !!item.lat });
   }
   if (max && seats.length > max) return { error: `Puoi prenotare al massimo ${max} posti per ordine.` };
   return { seats };
@@ -207,11 +220,11 @@ async function getAdmin(req) {
   if (!m || !ADMIN_PASSWORD) return null;
   const [uid, exp, sig] = decodeURIComponent(m[1]).split(".");
   if (!uid || !exp || !sig || Number(exp) < Date.now() || !safeEq(sig, sign(uid + "." + exp))) return null;
-  if (uid === "0") return { id: 0, name: ADMIN_USER, master: true, group: "Contrada" };
+  if (uid === "0") return { id: 0, name: ADMIN_USER, master: false, group: GROUP_DIRECT };
   const g = uid[0] === "g";
   const { rows: [u] } = await pool.query(`SELECT id, name, soci FROM sellers WHERE id = $1 AND active`, [Number(g ? uid.slice(1) : uid)]);
   if (!u) return null;
-  return { id: u.id, name: u.name, master: g, soci: g, group: u.soci ? "Contrada" : u.name };
+  return { id: u.id, name: u.name, master: g, soci: g, group: g ? GROUP_PORTAL : GROUP_DIRECT };
 }
 const requireAdmin = (req, res, next) => getAdmin(req).then(u => {
   if (!u) return res.status(401).json({ error: "Accesso richiesto." });
@@ -267,7 +280,7 @@ app.post("/api/checkout", wrap(async (req, res) => {
   if (rateLimit("co:" + req.ip, 15, 600e3)) return res.status(429).json({ error: "Troppi tentativi, riprova tra qualche minuto." });
   if (!isOpen()) return res.status(403).json({ error: "Le prenotazioni online sono chiuse." });
   if (!stripe && !ALLOW_UNPAID) return res.status(503).json({ error: "I pagamenti online non sono ancora attivi." });
-  const { seats, error } = parseSeats(req.body.seats, MAX_SEATS, true, true);
+  const { seats, error } = parseSeats(req.body.seats, MAX_SEATS, t => t.online, true);
   if (error) return res.status(400).json({ error });
   if (!seats.some(s => s.cents > 0)) return res.status(400).json({ error: "Serve almeno un biglietto a pagamento per ordine." });
   const name = clean(req.body.name), email = clean(req.body.email, 160), phone = clean(req.body.phone, 40);
@@ -464,17 +477,17 @@ app.post("/api/admin/logout", (req, res) => { res.clearCookie("adm", { path: "/"
 app.get("/api/admin/seats", requireAdmin, wrap(async (req, res) => {
   await purgeExpired();
   const { rows } = await pool.query(`
-    SELECT s.seat_id, s.ticket, s.guest_name, b.code, b.name, b.email, b.phone, b.notes, b.source, b.status, b.created_at, b.pay_method, b.sold_by, b.sold_by_id, b.sold_group, s.price_cents
+    SELECT s.seat_id, s.ticket, s.guest_name, b.code, b.name, b.email, b.phone, b.notes, b.source, b.status, b.created_at, b.pay_method, b.sold_by, b.sold_by_id, b.sold_group, s.price_cents, s.celiaco, s.lattosio
     FROM booking_seats s JOIN bookings b ON b.id = s.booking_id`);
   const seats = {};
   const own = r => req.admin.master || r.sold_by_id === req.admin.id;
-  for (const r of rows) seats[r.seat_id] = !own(r) ? { ticket: r.ticket, status: r.status, cents: r.price_cents, other: true } : { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, group: r.sold_group || (r.source === "online" ? "Online" : "Contrada"), cents: r.price_cents, status: r.status, at: r.created_at };
+  for (const r of rows) seats[r.seat_id] = !own(r) ? { status: r.status, other: true } : { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, group: groupName(r.sold_group || (r.source === "online" ? "Online" : GROUP_PORTAL)), cel: r.celiaco, lat: r.lattosio, cents: r.price_cents, status: r.status, at: r.created_at };
   res.set("Cache-Control", "no-store");
-  res.json({ seats, me: req.admin, soci: SOCI_URL, tickets: TICKETS, payments: !!stripe, mail: !!mailer, open: isOpen(), closesAt: CLOSES_AT });
+  res.json({ seats, me: req.admin, soci: SOCI_URL, tickets: ticketsFor(req.admin), allTickets: TICKETS, payments: !!stripe, mail: !!mailer, open: isOpen(), closesAt: CLOSES_AT });
 }));
 
 app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
-  const { seats, error } = parseSeats(req.body.seats, 0, false, false);
+  const { seats, error } = parseSeats(req.body.seats, 0, t => ticketsFor(req.admin).includes(t), false);
   if (error) return res.status(400).json({ error });
   const name = clean(req.body.name);
   if (!name) return res.status(400).json({ error: "Inserisci il nome." });
@@ -503,7 +516,8 @@ app.post("/api/admin/release", requireAdmin, wrap(async (req, res) => {
 }));
 
 app.post("/api/admin/guest", requireAdmin, wrap(async (req, res) => {
-  await pool.query(`UPDATE booking_seats SET guest_name = $2 WHERE seat_id = $1`, [String(req.body.seat || ""), clean(req.body.guest, 80) || null]);
+  await pool.query(`UPDATE booking_seats SET guest_name = $2, celiaco = $3, lattosio = $4 WHERE seat_id = $1`,
+    [String(req.body.seat || ""), clean(req.body.guest, 80) || null, !!req.body.cel, !!req.body.lat]);
   res.json({ ok: true });
 }));
 
@@ -539,7 +553,7 @@ const M = [requireAdmin, requireMaster];
 const cents = v => Math.round(parseFloat(String(v ?? "").replace(",", ".")) * 100);
 
 app.get("/api/admin/costs", ...M, wrap(async (req, res) => {
-  const { rows } = await pool.query(`SELECT id, voce, categoria, importo_cents AS cents, to_char(data, 'YYYY-MM-DD') AS data, note FROM costs ORDER BY data NULLS LAST, id`);
+  const { rows } = await pool.query(`SELECT id, voce, categoria, importo_cents AS cents FROM costs ORDER BY lower(coalesce(categoria,'')), id`);
   res.json({ costs: rows });
 }));
 app.post("/api/admin/costs", ...M, wrap(async (req, res) => {
@@ -547,16 +561,15 @@ app.post("/api/admin/costs", ...M, wrap(async (req, res) => {
   if (req.body.delete) { await pool.query(`DELETE FROM costs WHERE id = $1`, [id]); return res.json({ ok: true }); }
   const voce = clean(req.body.voce, 120), c = cents(req.body.importo);
   if (!voce || !Number.isFinite(c)) return res.status(400).json({ error: "Servono voce e importo." });
-  const data = /^\d{4}-\d{2}-\d{2}$/.test(req.body.data || "") ? req.body.data : null;
-  const v = [voce, clean(req.body.categoria, 60) || null, c, data, clean(req.body.note, 300) || null];
-  if (id) await pool.query(`UPDATE costs SET voce=$2, categoria=$3, importo_cents=$4, data=$5, note=$6 WHERE id=$1`, [id, ...v]);
-  else await pool.query(`INSERT INTO costs (voce, categoria, importo_cents, data, note) VALUES ($1,$2,$3,$4,$5)`, v);
+  const v = [voce, clean(req.body.categoria, 60) || null, c];
+  if (id) await pool.query(`UPDATE costs SET voce=$2, categoria=$3, importo_cents=$4 WHERE id=$1`, [id, ...v]);
+  else await pool.query(`INSERT INTO costs (voce, categoria, importo_cents) VALUES ($1,$2,$3)`, v);
   res.json({ ok: true });
 }));
 
 app.get("/api/admin/workers", ...M, wrap(async (req, res) => {
   const [{ rows: workers }, { rows: roles }, { rows: links }] = await Promise.all([
-    pool.query(`SELECT id, nome, telefono, note FROM workers ORDER BY lower(nome)`),
+    pool.query(`SELECT id, nome, celiaco AS cel, lattosio AS lat FROM workers ORDER BY lower(nome)`),
     pool.query(`SELECT id, nome, note FROM roles ORDER BY lower(nome)`),
     pool.query(`SELECT worker_id, role_id FROM worker_roles`)]);
   res.json({ workers, roles, links });
@@ -566,9 +579,9 @@ app.post("/api/admin/workers", ...M, wrap(async (req, res) => {
   if (req.body.delete) { await pool.query(`DELETE FROM workers WHERE id = $1`, [id]); return res.json({ ok: true }); }
   const nome = clean(req.body.nome, 100);
   if (!nome) return res.status(400).json({ error: "Scrivi il nome." });
-  const v = [nome, clean(req.body.telefono, 40) || null, clean(req.body.note, 300) || null];
-  if (id) await pool.query(`UPDATE workers SET nome=$2, telefono=$3, note=$4 WHERE id=$1`, [id, ...v]);
-  else await pool.query(`INSERT INTO workers (nome, telefono, note) VALUES ($1,$2,$3)`, v);
+  const v = [nome, !!req.body.cel, !!req.body.lat];
+  if (id) await pool.query(`UPDATE workers SET nome=$2, celiaco=$3, lattosio=$4 WHERE id=$1`, [id, ...v]);
+  else await pool.query(`INSERT INTO workers (nome, celiaco, lattosio) VALUES ($1,$2,$3)`, v);
   res.json({ ok: true });
 }));
 app.post("/api/admin/roles", ...M, wrap(async (req, res) => {
@@ -582,8 +595,8 @@ app.post("/api/admin/roles", ...M, wrap(async (req, res) => {
   }
   const nome = clean(req.body.nome, 80);
   if (!nome) return res.status(400).json({ error: "Scrivi il nome del ruolo." });
-  const r = id ? await pool.query(`UPDATE roles SET nome=$2, note=$3 WHERE id=$1`, [id, nome, clean(req.body.note, 300) || null])
-    : await pool.query(`INSERT INTO roles (nome, note) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [nome, clean(req.body.note, 300) || null]);
+  const r = id ? await pool.query(`UPDATE roles SET nome=$2 WHERE id=$1`, [id, nome])
+    : await pool.query(`INSERT INTO roles (nome) VALUES ($1) ON CONFLICT DO NOTHING`, [nome]);
   if (!r.rowCount) return res.status(409).json({ error: "Esiste già un ruolo con questo nome." });
   res.json({ ok: true });
 }));
@@ -604,17 +617,28 @@ app.get("/api/admin/tesserati", ...M, wrap(async (req, res) => {
   res.json({ year, names: tessCache.names, error: tessCache.error });
 }));
 
+// Cartina delle intolleranze: celiaci e intolleranti al lattosio con colori diversi (occupati in grigio chiaro).
+const INTOL = { cel: { fill: "#c77700", stroke: "#7a4900", text: "C" }, lat: { fill: "#6a3fb5", stroke: "#3d2170", text: "L" },
+  both: { fill: "#b3261e", stroke: "#6e1611", text: "CL" }, occ: { fill: "#c9cdd3", stroke: "#9aa0a8" } };
+app.get("/api/admin/intolleranze.png", ...M, wrap(async (req, res) => {
+  const { rows } = await pool.query(`SELECT s.seat_id, s.celiaco, s.lattosio FROM booking_seats s JOIN bookings b ON b.id = s.booking_id WHERE b.status IN ('paid','reserved')`);
+  const colors = {};
+  for (const r of rows) colors[r.seat_id] = r.celiaco && r.lattosio ? INTOL.both : r.celiaco ? INTOL.cel : r.lattosio ? INTOL.lat : INTOL.occ;
+  res.set("Content-Type", "image/png"); res.set("Cache-Control", "no-store");
+  res.send(mapPng([], 900, colors));
+}));
+
 app.get("/api/admin/export.csv", requireAdmin, requireMaster, wrap(async (req, res) => {
   const { rows } = await pool.query(`
-    SELECT s.seat_id, s.ticket, s.guest_name, s.price_cents, b.code, b.name, b.email, b.phone, b.pay_method, b.sold_by, b.status, b.created_at, b.notes
+    SELECT s.seat_id, s.ticket, s.guest_name, s.price_cents, s.celiaco, s.lattosio, b.code, b.name, b.email, b.phone, b.pay_method, b.sold_group, b.status, b.created_at, b.notes
     FROM booking_seats s JOIN bookings b ON b.id = s.booking_id WHERE b.status <> 'pending'`);
   const order = sortSeats(rows.map(r => r.seat_id)), by = Object.fromEntries(rows.map(r => [r.seat_id, r]));
   const q = v => { let s = v == null ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-  const lines = [["Tavolo", "Posto", "Nome sul posto", "Biglietto", "Quota €", "Stato", "Venduto da", "Pagamento", "Prenotato da", "Email", "Telefono", "Codice", "Data", "Note"].map(q).join(";")];
+  const lines = [["Tavolo", "Posto", "Nome sul posto", "Celiaco", "Intollerante lattosio", "Biglietto", "Quota €", "Stato", "Venduto da", "Pagamento", "Prenotato da", "Email", "Telefono", "Codice", "Data", "Note"].map(q).join(";")];
   for (const id of order) {
     const r = by[id], [t, n] = id.split("-");
-    lines.push([t, n, r.guest_name, TICKET[r.ticket]?.label || r.ticket, (r.price_cents / 100).toFixed(2).replace(".", ","), STATUS_IT[r.status] || r.status,
-      r.sold_by || (r.source === "online" ? "Online" : ""), METHOD_IT[r.pay_method] || r.pay_method, r.name, r.email, r.phone, r.code, new Date(r.created_at).toLocaleString("it-IT", { timeZone: "Europe/Rome" }), r.notes].map(q).join(";"));
+    lines.push([t, n, r.guest_name, r.celiaco ? "sì" : "", r.lattosio ? "sì" : "", TICKET[r.ticket]?.label || r.ticket, (r.price_cents / 100).toFixed(2).replace(".", ","), STATUS_IT[r.status] || r.status,
+      groupName(r.sold_group || (r.source === "online" ? "Online" : GROUP_PORTAL)), METHOD_IT[r.pay_method] || r.pay_method, r.name, r.email, r.phone, r.code, new Date(r.created_at).toLocaleString("it-IT", { timeZone: "Europe/Rome" }), r.notes].map(q).join(";"));
   }
   res.set("Content-Type", "text/csv; charset=utf-8");
   res.set("Content-Disposition", 'attachment; filename="posti-cena-di-contrada.csv"');

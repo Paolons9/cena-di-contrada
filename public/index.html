@@ -76,6 +76,7 @@ function renderSheet() {
         <input data-g="${id}" placeholder="Nome e cognome di chi siede qui" value="${esc(s.guest)}" maxlength="80" autocomplete="${i === 0 ? "name" : "off"}">
         <select data-t="${id}">${opts}</select>
       </div>
+      <div class="ck2"><label><input type="checkbox" data-cel="${id}"${s.cel ? " checked" : ""}> Celiaco</label><label><input type="checkbox" data-lat="${id}"${s.lat ? " checked" : ""}> Intollerante al lattosio</label></div>
     </div>`).join("");
   $("#guests").querySelectorAll("select").forEach(x => (x.value = sel.get(x.dataset.t).ticket));
   $("#tot").textContent = euro(total());
@@ -98,7 +99,7 @@ $("#next").onclick = () => { renderSheet(); $("#sheet").hidden = false; document
 function closeSheet() { $("#sheet").hidden = true; document.body.style.overflow = ""; view.refresh(); renderBar(); }
 $("#back").onclick = closeSheet;
 $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
-$("#guests").addEventListener("input", e => { const id = e.target.dataset.g; if (id) sel.get(id).guest = e.target.value; });
+$("#guests").addEventListener("input", e => { const d = e.target.dataset; if (d.g) sel.get(d.g).guest = e.target.value; if (d.cel) sel.get(d.cel).cel = e.target.checked; if (d.lat) sel.get(d.lat).lat = e.target.checked; });
 $("#guests").addEventListener("change", e => { const id = e.target.dataset.t; if (id) { sel.get(id).ticket = e.target.value; $("#tot").textContent = euro(total()); $("#go").textContent = cfg.payments ? "Paga " + euro(total()) : "Prenota"; } });
 $("#guests").addEventListener("click", e => {
   const id = e.target.dataset.x; if (!id) return;
@@ -117,7 +118,7 @@ $("#go").onclick = async () => {
   if (!total()) { ssay("Serve almeno un biglietto a pagamento per ordine.", 1); return; }
   busy = true; $("#go").disabled = true; ssay(cfg.payments ? "Blocco i posti e apro il pagamento…" : "Prenoto…");
   try {
-    const r = await api("/api/checkout", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim() })), name, email, phone: $("#ph").value.trim() });
+    const r = await api("/api/checkout", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim(), cel: !!s.cel, lat: !!s.lat })), name, email, phone: $("#ph").value.trim() });
     location.href = r.url;
   } catch (e) {
     busy = false; $("#go").disabled = false;

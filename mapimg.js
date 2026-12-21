@@ -10,8 +10,8 @@ const scudo = "data:image/png;base64," + fs.readFileSync(path.join(__dirname, "p
 const C = 19, BENCH = 20, BOARD = 14, GAP = 12, W = 600, COLW = 250, LX = 22, RX = W - 22 - COLW;
 const ROW = BENCH * 2 + BOARD + GAP;
 
-function mapSvg(mine, label = "Il tuo posto è qui") {
-  const set = new Set(mine), tables = new Set(mine.map(id => Number(id.split("-")[0])));
+function mapSvg(mine, label = "Il tuo posto è qui", colors = null) {
+  const set = new Set(mine), tables = new Set(colors ? [] : mine.map(id => Number(id.split("-")[0])));
   let svg = "", y0 = 150, callout = null;
   const table = (t, x, y, alignRight) => {
     const n = L.capacity(t), half = n / 2, w = half * C, tx = alignRight ? x + COLW - w : x, hot = tables.has(t);
@@ -20,8 +20,10 @@ function mapSvg(mine, label = "Il tuo posto è qui") {
     svg += `<text x="${tx + w / 2}" y="${y + BENCH + BOARD - 2}" font-size="12" text-anchor="middle" fill="#222">${t}</text>`;
     for (let i = 1; i <= n; i++) {
       const top = i <= half, k = top ? i - 1 : i - half - 1, sx = tx + k * C + 2, sy = top ? y + 2 : y + BENCH + BOARD + 2, id = t + "-" + i, me = set.has(id);
-      svg += `<rect x="${sx}" y="${sy}" width="${C - 4}" height="${BENCH - 4}" rx="2" fill="${me ? "#1f4e79" : "#e9f3e6"}" stroke="${me ? "#0f2560" : "#9cb79a"}"/>`;
-      if (me) {
+      const col = colors && colors[id];
+      svg += `<rect x="${sx}" y="${sy}" width="${C - 4}" height="${BENCH - 4}" rx="2" fill="${col ? col.fill : me ? "#1f4e79" : "#e9f3e6"}" stroke="${col ? col.stroke : me ? "#0f2560" : "#9cb79a"}"/>`;
+      if (col && col.text) svg += `<text x="${sx + (C - 4) / 2}" y="${sy + 12}" font-size="9" text-anchor="middle" fill="#fff">${col.text}</text>`;
+      if (me && !colors) {
         svg += `<text x="${sx + (C - 4) / 2}" y="${sy + 12}" font-size="10" text-anchor="middle" fill="#fff">${i}</text>`;
         if (!callout) callout = { x: sx + (C - 4) / 2, y: top ? sy : sy + BENCH - 4, up: top, left: x < W / 2 };
       }
@@ -58,8 +60,8 @@ function mapSvg(mine, label = "Il tuo posto è qui") {
     ${bubble}</svg>`;
 }
 
-function mapPng(mine, width = 600) {
-  const r = new Resvg(mapSvg(mine), { fitTo: { mode: "width", value: width }, font: { fontFiles: [FONT], loadSystemFonts: false, defaultFontFamily: "DejaVu Sans" } });
+function mapPng(mine, width = 600, colors = null) {
+  const r = new Resvg(mapSvg(mine, undefined, colors), { fitTo: { mode: "width", value: width }, font: { fontFiles: [FONT], loadSystemFonts: false, defaultFontFamily: "DejaVu Sans" } });
   return r.render().asPng();
 }
 

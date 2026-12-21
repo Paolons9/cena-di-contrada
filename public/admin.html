@@ -79,17 +79,6 @@
   </div>
 </div>
 
-<!-- Venditori (solo admin principale) -->
-<div class="sheet" id="usheet" hidden><div class="pane" role="dialog" aria-modal="true">
-  <div class="top"><h2>Venditori</h2><button class="close" data-close aria-label="Chiudi">×</button></div>
-  <div class="muted small">Ogni venditore entra con il suo nome e la sua password: ogni biglietto registra chi l'ha venduto.</div>
-  <div id="ulist"></div>
-  <label class="f">Nuovo venditore</label>
-  <div class="row"><input id="unm" maxlength="60" placeholder="Nome (es. Tabaccheria)"><input id="upw" type="text" maxlength="80" placeholder="Password (min. 6)" autocomplete="off"></div>
-  <div class="paybox"><span></span><button class="p" id="uadd">Aggiungi</button></div>
-  <div class="msg" id="umsg"></div>
-</div></div>
-
 <!-- Dettaglio posto occupato -->
 <div class="sheet" id="dsheet" hidden><div class="pane det" role="dialog" aria-modal="true">
   <div class="top"><h2 id="dt"></h2><button class="close" data-close aria-label="Chiudi">×</button></div>
@@ -104,7 +93,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let data = { seats: {}, tickets: [] }, sel = new Map(), focus = null, query = "", view = null, last = "";
-const T = id => data.tickets.find(t => t.id === id) || { label: id, cents: 0 };
+const T = id => (data.allTickets || data.tickets).find(t => t.id === id) || { label: id, cents: 0 };
 const STATUS = { paid: "Pagato", reserved: "Prova (non pagato)", pending: "Pagamento online in corso", cancelled: "Annullata" };
 const METHOD = { carta: "carta", contanti: "contanti", sumup: "SumUp" };
 const seller = b => b.seller || (b.source === "online" ? "Online" : "—");
@@ -136,17 +125,17 @@ function renderTop() {
 function renderSheet() {
   const opts = data.tickets.map(t => `<option value="${t.id}">${esc(t.label)} · ${t.cents ? euro(t.cents) : "gratis"}</option>`).join("");
   $("#guests").innerHTML = [...sel].map(([id, s]) => `<div class="guest"><div class="gh"><span>${seatLong(id)}</span><button type="button" data-x="${id}">Togli</button></div>
-    <div class="gr"><input data-g="${id}" placeholder="Nome di chi siede qui (facoltativo)" value="${esc(s.guest)}" maxlength="80"><select data-t="${id}">${opts}</select></div></div>`).join("");
+    <div class="gr"><input data-g="${id}" placeholder="Nome di chi siede qui (facoltativo)" value="${esc(s.guest)}" maxlength="80"><select data-t="${id}">${opts}</select></div><div class="ck2"><label><input type="checkbox" data-cel="${id}"${s.cel ? " checked" : ""}> Celiaco</label><label><input type="checkbox" data-lat="${id}"${s.lat ? " checked" : ""}> Intollerante al lattosio</label></div></div>`).join("");
   $("#guests").querySelectorAll("select").forEach(x => (x.value = sel.get(x.dataset.t).ticket));
   $("#tot").textContent = "Totale " + euro([...sel.values()].reduce((a, s) => a + T(s.ticket).cents, 0));
 }
 function open(id) { $(id).hidden = false; document.body.style.overflow = "hidden"; }
-function closeAll() { $("#sheet").hidden = $("#dsheet").hidden = $("#usheet").hidden = true; document.body.style.overflow = ""; focus = null; view.refresh(); renderTop(); }
+function closeAll() { $("#sheet").hidden = $("#dsheet").hidden = true; document.body.style.overflow = ""; focus = null; view.refresh(); renderTop(); }
 document.querySelectorAll("[data-close]").forEach(b => (b.onclick = closeAll));
 document.querySelectorAll(".sheet").forEach(s => s.addEventListener("click", e => { if (e.target === s) closeAll(); }));
 $("#next").onclick = () => { renderSheet(); ssay($("#smsg"), ""); open("#sheet"); };
 $("#clr").onclick = () => { sel.clear(); view.refresh(); renderTop(); };
-$("#guests").addEventListener("input", e => { const id = e.target.dataset.g; if (id) sel.get(id).guest = e.target.value; });
+$("#guests").addEventListener("input", e => { const d = e.target.dataset; if (d.g) sel.get(d.g).guest = e.target.value; if (d.cel) sel.get(d.cel).cel = e.target.checked; if (d.lat) sel.get(d.lat).lat = e.target.checked; });
 $("#guests").addEventListener("change", e => { const id = e.target.dataset.t; if (id) { sel.get(id).ticket = e.target.value; renderSheet(); } });
 $("#guests").addEventListener("click", e => { const id = e.target.dataset.x; if (!id) return; sel.delete(id); if (!sel.size) return closeAll(); renderSheet(); });
 $("#all").addEventListener("change", e => { if (e.target.value) { for (const s of sel.values()) s.ticket = e.target.value; renderSheet(); e.target.value = ""; } });
@@ -157,7 +146,7 @@ $("#go").onclick = async () => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($("#em").value.trim())) return ssay($("#smsg"), "Scrivi l'email: il biglietto arriva lì.", 1);
   $("#go").disabled = true;
   try {
-    const done = await api("/api/admin/book", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim() })), name, email: $("#em").value, phone: $("#ph").value, notes: $("#nt").value, method: $("#pm").value });
+    const done = await api("/api/admin/book", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim(), cel: !!s.cel, lat: !!s.lat })), name, email: $("#em").value, phone: $("#ph").value, notes: $("#nt").value, method: $("#pm").value });
     say(`Salvata: ${sel.size} posti a nome di ${name}.` + ($("#em").value.trim() && data.mail ? " Biglietto inviato per email." : ""));
     sel.clear(); ["#nm", "#em", "#ph", "#nt"].forEach(s => ($(s).value = ""));
     closeAll();
@@ -176,7 +165,8 @@ function renderDetail() {
     <div><b class="big">${esc(b.guest || b.name)}</b> · ${esc(T(b.ticket).label)}</div>
     <div class="muted small">${esc(STATUS[b.status])} · ${esc(where(b))} · codice ${esc(b.code)}</div>
     <label class="f">Nome di chi siede qui</label>
-    <div class="row"><input id="gname" value="${esc(b.guest || "")}" maxlength="80" placeholder="Nome sul posto"><button class="g2" data-act="guest">Salva nome</button></div>
+    <div class="row"><input id="gname" value="${esc(b.guest || "")}" maxlength="80" placeholder="Nome sul posto"><button class="g2" data-act="guest">Salva</button></div>
+    <div class="ck2"><label><input type="checkbox" id="gcel"${b.cel ? " checked" : ""}> Celiaco</label><label><input type="checkbox" id="glat"${b.lat ? " checked" : ""}> Intollerante al lattosio</label></div>
     <label class="f">Prenotazione</label>
     <div>${esc(b.name)}${b.phone ? " · " + esc(b.phone) : ""}${b.email ? " · " + esc(b.email) : ""}</div>
     ${b.notes ? `<div class="muted small">Note: ${esc(b.notes)}</div>` : ""}
@@ -193,7 +183,7 @@ $("#dbody").addEventListener("click", async e => {
   const b = data.seats[focus], m = $("#dmsg");
   try {
     if (act === "show") { const c = b.code; closeAll(); return showTicket(c); }
-    if (act === "guest") { await api("/api/admin/guest", { seat: focus, guest: $("#gname").value }); ssay(m, "Nome salvato."); }
+    if (act === "guest") { await api("/api/admin/guest", { seat: focus, guest: $("#gname").value, cel: $("#gcel").checked, lat: $("#glat").checked }); ssay(m, "Salvato."); }
     if (act === "rel") {
       const warn = b.status === "paid" && b.method === "carta" ? "\nÈ stato pagato online: il rimborso va fatto a parte da Stripe." : "";
       if (!confirm(`Liberare ${seatLong(focus)} (${b.guest || b.name})?${warn}`)) return;
@@ -219,26 +209,6 @@ async function showTicket(code) {
 }
 $("#tkok").onclick = () => { $("#tk").hidden = true; document.body.style.overflow = ""; };
 
-// Venditori
-async function loadSellers() {
-  const d = await api("/api/admin/sellers");
-  $("#ulist").innerHTML = `<div class="guest"><b>${esc(d.master)}</b> <span class="muted small">amministratore principale</span></div>` +
-    d.sellers.map(u => `<div class="guest" data-id="${u.id}"><b>${esc(u.name)}</b> ${u.active ? "" : '<span class="muted small">(disattivato)</span>'}
-      <div class="row"><button class="g2" data-u="pw">Nuova password</button><button class="g2${u.active ? " danger" : ""}" data-u="${u.active ? "off" : "on"}">${u.active ? "Disattiva" : "Riattiva"}</button></div></div>`).join("");
-}
-async function openSellers() { closeAll(); $("#usheet").hidden = false; document.body.style.overflow = "hidden"; ssay($("#umsg"), ""); try { await loadSellers(); } catch (e) { ssay($("#umsg"), e.message, 1); } }
-addEventListener("hashchange", () => { if (location.hash === "#venditori" && data?.me.master) openSellers(); });
-$("#uadd").onclick = async () => {
-  try { await api("/api/admin/sellers", { name: $("#unm").value, password: $("#upw").value }); ssay($("#umsg"), "Venditore " + $("#unm").value.trim() + " aggiunto."); $("#unm").value = $("#upw").value = ""; await loadSellers(); }
-  catch (e) { ssay($("#umsg"), e.message, 1); }
-};
-$("#ulist").addEventListener("click", async e => {
-  const a = e.target.dataset.u; if (!a) return;
-  const id = Number(e.target.closest("[data-id]").dataset.id), body = { id };
-  if (a === "pw") { const p = prompt("Nuova password (almeno 6 caratteri):"); if (!p) return; body.password = p; }
-  else body.active = a === "on";
-  try { await api("/api/admin/sellers", body); ssay($("#umsg"), a === "pw" ? "Password cambiata." : "Fatto."); await loadSellers(); } catch (err) { ssay($("#umsg"), err.message, 1); }
-});
 const PM = "cena-pagamento";
 try { const v = localStorage.getItem(PM); if (v) $("#pm").value = v; } catch {}
 $("#pm").addEventListener("change", () => localStorage.setItem(PM, $("#pm").value));
@@ -266,7 +236,6 @@ async function load(force) {
       $("#map").addEventListener("click", onMapClick);
       const want = new URLSearchParams(location.search).get("seat");
       if (want && d.seats[want] && !d.seats[want].other) { focus = want; view.refresh(); renderDetail(); open("#dsheet"); }
-      if (location.hash === "#venditori" && d.me.master) openSellers();
     } else {
       const sig = JSON.stringify(d.seats);
       if (force || sig !== last) view.refresh();
@@ -284,7 +253,7 @@ $("#lg").onclick = async () => {
 };
 $("#pw").addEventListener("keydown", e => { if (e.key === "Enter") $("#lg").click(); });
 load();
-setInterval(() => { if (!document.hidden && !$("#app").hidden && $("#sheet").hidden && $("#dsheet").hidden && $("#usheet").hidden && $("#tk").hidden) load(); }, 6000);
+setInterval(() => { if (!document.hidden && !$("#app").hidden && $("#sheet").hidden && $("#dsheet").hidden && $("#tk").hidden) load(); }, 6000);
 addEventListener("resize", fitBar);
 </script>
 </body></html>

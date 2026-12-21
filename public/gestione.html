@@ -29,7 +29,9 @@ label{display:block;font-size:13px;color:#555;margin-bottom:4px}
 .btn.piccolo{padding:4px 10px;font-size:13px}
 .btn.pericolo{background:#b02a37}
 .badge{display:inline-block;padding:3px 9px;border-radius:12px;font-size:12px;font-weight:600;white-space:nowrap}
-.b-si{background:var(--ok);color:#1e5631}.b-no{background:#e8edf3;color:#555}
+.b-si{background:var(--ok);color:#1e5631}.b-cel{background:#fbe3c2;color:#7a4900}.b-lat{background:#e6dcf5;color:#3d2170}.b-both{background:#f6d3d0;color:#6e1611}
+.leg{display:flex;gap:16px;flex-wrap:wrap;margin:6px 0 12px;font-size:14px}.leg i{display:inline-block;width:16px;height:16px;border-radius:3px;vertical-align:-3px;margin-right:6px}
+.mappa{width:100%;max-width:640px;display:block;margin:auto;border-radius:8px}.b-no{background:#e8edf3;color:#555}
 .muted{color:#666;font-size:13px}
 .avviso{border-left:4px solid #d9a441;background:#fff8e6;padding:12px 14px;border-radius:0 6px 6px 0;margin-bottom:14px}
 a{color:var(--blu)}
@@ -82,7 +84,10 @@ let D = null, TESS = null, tessSet = null;
 const people = () => Object.entries(D.seats).filter(([, b]) => b.status === "paid" || b.status === "reserved")
   .map(([id, b]) => ({ id, t: +id.split("-")[0], n: +id.split("-")[1], ...b, who: b.guest || b.name }))
   .sort((a, b) => a.t - b.t || a.n - b.n);
-const ticketLabel = id => (D.tickets.find(t => t.id === id) || {}).label || id;
+const ticketLabel = id => (D.allTickets.find(t => t.id === id) || {}).label || id;
+const intol = p => (p.cel ? '<span class="badge b-cel">Celiaco</span> ' : "") + (p.lat ? '<span class="badge b-lat">Lattosio</span>' : "");
+let W = null;
+const loadW = async () => (W = await api("/api/admin/workers"));
 const socio = p => (tessSet ? (tessSet.has(norm(p.who)) ? '<span class="badge b-si">socio</span>' : '<span class="badge b-no">no</span>') : "");
 
 function bars(rows, money) {
@@ -98,10 +103,10 @@ const PAGES = {
     return `<div class="card"><h2>Lista prenotati (${list.length})</h2>
       <input class="cerca" id="q" type="search" placeholder="Cerca per nome, chi ha comprato o codice">
       ${TESS?.error ? `<div class="avviso">${esc(TESS.error)}</div>` : ""}
-      <table class="impila"><thead><tr><th>Nome</th><th>Posto</th><th>Biglietto</th><th>Comprato da</th><th>Venduto da</th><th>Pagamento</th>${tessSet ? `<th>Tessera ${TESS.year}</th>` : ""}<th>Codice</th></tr></thead>
+      <table class="impila"><thead><tr><th>Nome</th><th>Posto</th><th>Biglietto</th><th>Intolleranze</th><th>Comprato da</th><th>Venduto da</th><th>Pagamento</th>${tessSet ? `<th>Tessera ${TESS.year}</th>` : ""}<th>Codice</th></tr></thead>
       <tbody id="rows">${list.map(p => `<tr data-s="${esc(norm(p.who + " " + p.name + " " + p.code))}"><td>${esc(p.who)}</td>
-        <td><a href="/admin?seat=${p.id}">Tavolo ${p.t} · posto ${p.n}</a></td><td>${esc(ticketLabel(p.ticket))}</td><td>${esc(p.name)}</td>
-        <td>${esc(p.group === "Contrada" && p.seller ? "Contrada (" + p.seller + ")" : p.group)}</td><td>${esc(METHOD[p.method] || p.method || "")}${p.status === "reserved" ? " (prova)" : ""}</td>
+        <td><a href="/admin?seat=${p.id}">Tavolo ${p.t} · posto ${p.n}</a></td><td>${esc(ticketLabel(p.ticket))}</td><td>${intol(p)}</td><td>${esc(p.name)}</td>
+        <td>${esc(p.group)}</td><td>${esc(METHOD[p.method] || p.method || "")}${p.status === "reserved" ? " (prova)" : ""}</td>
         ${tessSet ? `<td>${socio(p)}</td>` : ""}<td>${esc(p.code)}</td></tr>`).join("")}</tbody></table></div>`;
   },
   async tavoli() {
@@ -115,23 +120,36 @@ const PAGES = {
     return `<h2>Tavoli</h2><div class="tavoli">${ts.map(card).join("")}</div>`;
   },
   async statistiche() {
-    const list = people().filter(p => p.status === "paid");
-    const tickets = D.tickets.map(t => { const l = list.filter(p => p.ticket === t.id); return [t.label, l.length, euro(sumC(l))]; });
+    await loadW();
+    const list = people(), paid = list.filter(p => p.status === "paid"), ws = W.workers;
+    const tickets = D.allTickets.filter(t => !t.hidden || list.some(p => p.ticket === t.id)).map(t => { const l = list.filter(p => p.ticket === t.id); return [t.label, l.length, euro(sumC(l))]; });
+    tickets.push(["Omaggio Lavoratori (senza posto)", ws.length, euro(0)]);
     const grp = [...groupBy(list, p => p.group === "Online" ? "Online (Stripe)" : p.group)].map(([k, l]) => [k, l.length, euro(sumC(l))]).sort((a, b) => b[1] - a[1]);
     const met = ["contanti", "sumup", "carta"].map(m => { const l = list.filter(p => p.method === m); return [METHOD[m], l.length, euro(sumC(l))]; });
-    const contr = [...groupBy(list.filter(p => p.group === "Contrada"), p => p.seller || "—")].map(([k, l]) => [k, l.length, euro(sumC(l))]).sort((a, b) => b[1] - a[1]);
     let tess = `<div class="avviso">${esc(TESS?.error || "Tesserati non disponibili.")}</div>`;
     if (tessSet) { const si = list.filter(p => tessSet.has(norm(p.who))).length; tess = bars([["Tesserati " + TESS.year, si], ["Non tesserati", list.length - si]]) + `<p class="muted">Confronto per nome e cognome con Gestione Contrada: chi ha scritto il nome diversamente risulta non tesserato.</p>`; }
+    const row = (k, l, c = "") => `<tr class="${c}"><td>${k}</td><td class="n">${l.length}</td><td class="n">${l.filter(x => x.cel).length}</td><td class="n">${l.filter(x => x.lat).length}</td><td class="n">${l.filter(x => x.cel && x.lat).length}</td></tr>`;
     const taken = Object.keys(D.seats).length;
-    return `<div class="kpi"><div><b>${list.length}</b><span>prenotati pagati</span></div><div><b>${euro(sumC(list))}</b><span>incassato</span></div>
-        <div><b>${LAYOUT.TOTAL - taken}</b><span>posti liberi su ${LAYOUT.TOTAL}</span></div><div><b>${new Set(list.map(p => p.code)).size}</b><span>acquisti</span></div></div>
+    return `<div class="kpi"><div><b>${list.length + ws.length}</b><span>pasti totali</span></div><div><b>${list.length}</b><span>pasti seduti</span></div>
+        <div><b>${ws.length}</b><span>lavoratori (senza posto)</span></div><div><b>${euro(sumC(paid))}</b><span>incassato</span></div>
+        <div><b>${LAYOUT.TOTAL - taken}</b><span>posti liberi su ${LAYOUT.TOTAL}</span></div></div>
+      <div class="card"><h2>Pasti e intolleranze</h2><table><thead><tr><th></th><th class="n">Pasti</th><th class="n">Celiaci</th><th class="n">Intolleranti lattosio</th><th class="n">di cui entrambi</th></tr></thead><tbody>
+        ${row("Seduti", list)}${row("Lavoratori", ws)}${row("Totale pasti", [...list, ...ws], "tot")}</tbody></table>
+        <p class="muted">Dove siedono celiaci e intolleranti: <a href="#intolleranze">Intolleranze</a>.</p></div>
       <div class="charts">
         <div class="card"><h2>Per biglietto</h2>${bars(tickets)}</div>
         <div class="card"><h2>Per venditore</h2>${bars(grp)}</div>
         <div class="card"><h2>Per pagamento</h2>${bars(met)}</div>
         <div class="card"><h2>Tesserati ${TESS?.year || ""}</h2>${tess}</div>
-        ${contr.length ? `<div class="card"><h2>Contrada: chi ha venduto</h2>${bars(contr)}</div>` : ""}
       </div>`;
+  },
+  async intolleranze() {
+    const list = people().filter(p => p.cel || p.lat);
+    return `<div class="card"><h2>Intolleranze: dove siedono (${list.length})</h2>
+      <div class="leg"><span><i style="background:#c77700"></i>C · Celiaco</span><span><i style="background:#6a3fb5"></i>L · Intollerante al lattosio</span><span><i style="background:#b3261e"></i>CL · Entrambi</span><span><i style="background:#c9cdd3"></i>Altri posti occupati</span></div>
+      <img class="mappa" src="/api/admin/intolleranze.png?t=${Date.now()}" alt="Cartina con i posti di celiaci e intolleranti al lattosio"></div>
+      <div class="card"><h2>Elenco per tavolo</h2><table class="impila"><thead><tr><th>Posto</th><th>Nome</th><th>Intolleranza</th></tr></thead><tbody>
+        ${list.map(p => `<tr><td><a href="/admin?seat=${p.id}">Tavolo ${p.t} · posto ${p.n}</a></td><td>${esc(p.who)}</td><td>${intol(p)}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">Nessuno segnato.</td></tr>'}</tbody></table></div>`;
   },
   async costi() {
     const { costs } = await api("/api/admin/costs");
@@ -140,14 +158,12 @@ const PAGES = {
         <input type="hidden" name="id"><div><label>Voce</label><input name="voce" required placeholder="es. Pane, SIAE, Noleggio panche"></div>
         <div><label>Categoria</label><input name="categoria" list="cats" placeholder="es. Cibo, Bevande, Allestimento"></div>
         <div><label>Importo €</label><input name="importo" inputmode="decimal" required placeholder="0,00"></div>
-        <div><label>Data</label><input name="data" type="date"></div>
-        <div style="grid-column:1/-1"><label>Note</label><input name="note"></div>
         <div><button class="btn">Salva</button> <button type="reset" class="btn secondario">Pulisci</button></div></form>
         <datalist id="cats">${[...new Set(costs.map(c => c.categoria).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join("")}</datalist></div>
-      <div class="card"><h2>Costi (${costs.length})</h2><table class="impila"><thead><tr><th>Voce</th><th>Categoria</th><th>Data</th><th>Note</th><th class="n">Importo</th><th></th></tr></thead><tbody>
-        ${costs.map(c => `<tr><td>${esc(c.voce)}</td><td>${esc(c.categoria || "")}</td><td>${c.data ? new Date(c.data).toLocaleDateString("it-IT") : ""}</td><td>${esc(c.note || "")}</td><td class="n">${euro(c.cents)}</td>
+      <div class="card"><h2>Costi (${costs.length})</h2><table class="impila"><thead><tr><th>Voce</th><th>Categoria</th><th class="n">Importo</th><th></th></tr></thead><tbody>
+        ${costs.map(c => `<tr><td>${esc(c.voce)}</td><td>${esc(c.categoria || "")}</td><td class="n">${euro(c.cents)}</td>
           <td class="n"><button class="btn secondario piccolo" data-ed='${esc(JSON.stringify(c))}'>Modifica</button> <button class="btn pericolo piccolo" data-del="${c.id}">Elimina</button></td></tr>`).join("")}
-        <tr class="tot"><td colspan="4">Totale costi</td><td class="n">${euro(tot)}</td><td></td></tr></tbody></table></div>`;
+        <tr class="tot"><td colspan="2">Totale costi</td><td class="n">${euro(tot)}</td><td></td></tr></tbody></table></div>`;
   },
   async conto() {
     const { costs } = await api("/api/admin/costs");
@@ -166,22 +182,23 @@ const PAGES = {
         <p class="muted">Entrate dei biglietti pagati meno i costi inseriti. Le commissioni di Stripe e SumUp vanno inserite come costo.</p></div>`;
   },
   async persone() {
-    const W = await api("/api/admin/workers");
+    await loadW();
     const rolesOf = id => W.links.filter(l => l.worker_id === id).map(l => (W.roles.find(r => r.id === l.role_id) || {}).nome).filter(Boolean);
     return `<div class="card"><h2>Nuova persona</h2><form id="fw" class="grid"><input type="hidden" name="id">
-        <div><label>Nome e cognome</label><input name="nome" required></div><div><label>Telefono</label><input name="telefono" type="tel"></div>
-        <div><label>Note</label><input name="note"></div><div><button class="btn">Salva</button> <button type="reset" class="btn secondario">Pulisci</button></div></form></div>
-      <div class="card"><h2>Persone (${W.workers.length})</h2><table class="impila"><thead><tr><th>Nome</th><th>Telefono</th><th>Ruoli</th><th>Note</th><th></th></tr></thead><tbody>
-        ${W.workers.map(w => `<tr><td>${esc(w.nome)}</td><td>${esc(w.telefono || "")}</td><td>${rolesOf(w.id).map(r => `<span class="badge b-no">${esc(r)}</span>`).join(" ")}</td><td>${esc(w.note || "")}</td>
+        <div><label>Nome e cognome</label><input name="nome" required></div>
+        <div><label><input type="checkbox" name="cel" style="width:auto"> Celiaco</label><label><input type="checkbox" name="lat" style="width:auto"> Intollerante al lattosio</label></div>
+        <div><button class="btn">Salva</button> <button type="reset" class="btn secondario">Pulisci</button></div></form>
+        <p class="muted">I lavoratori mangiano tutti: contano come pasti gratis (Omaggio Lavoratori) ma non hanno un posto a sedere.</p></div>
+      <div class="card"><h2>Persone (${W.workers.length})</h2><table class="impila"><thead><tr><th>Nome e cognome</th><th>Intolleranze</th><th>Ruoli</th><th></th></tr></thead><tbody>
+        ${W.workers.map(w => `<tr><td>${esc(w.nome)}</td><td>${intol(w)}</td><td>${rolesOf(w.id).map(r => `<span class="badge b-no">${esc(r)}</span>`).join(" ")}</td>
           <td class="n"><button class="btn secondario piccolo" data-edw='${esc(JSON.stringify(w))}'>Modifica</button> <button class="btn pericolo piccolo" data-delw="${w.id}">Elimina</button></td></tr>`).join("")}</tbody></table></div>`;
   },
   async ruoli() {
-    const W = await api("/api/admin/workers");
+    await loadW();
     const who = rid => W.links.filter(l => l.role_id === rid).map(l => W.workers.find(w => w.id === l.worker_id)).filter(Boolean);
     return `<div class="card"><h2>Nuovo ruolo</h2><form id="fr" class="grid"><div><label>Ruolo</label><input name="nome" required placeholder="es. Cucina, Cassa, Camerieri, Bar"></div>
-        <div><label>Note</label><input name="note"></div><div><button class="btn">Aggiungi</button></div></form></div>
+        <div><button class="btn">Aggiungi</button></div></form></div>
       <div class="charts">${W.roles.map(r => { const ws = who(r.id); return `<div class="card"><h2 style="display:flex;justify-content:space-between">${esc(r.nome)} <span class="muted">${ws.length} ${ws.length === 1 ? "persona" : "persone"}</span></h2>
-        ${r.note ? `<p class="muted">${esc(r.note)}</p>` : ""}
         <div class="chips">${ws.map(w => `<span class="chip">${esc(w.nome)}<button title="Togli" data-un="${r.id}:${w.id}">×</button></span>`).join("") || '<span class="muted">Nessuno</span>'}</div>
         <div class="grid" style="margin-top:12px"><select data-add="${r.id}"><option value="">Aggiungi persona…</option>${W.workers.filter(w => !ws.includes(w)).map(w => `<option value="${w.id}">${esc(w.nome)}</option>`).join("")}</select>
         <div><button class="btn pericolo piccolo" data-delr="${r.id}">Elimina ruolo</button></div></div></div>`; }).join("") || '<div class="card muted">Nessun ruolo. Aggiungine uno qui sopra, poi assegna le persone (le persone si inseriscono in <a href="#persone">Persone</a>).</div>'}</div>`;
@@ -212,12 +229,13 @@ document.addEventListener("input", e => {
 document.addEventListener("submit", async e => {
   e.preventDefault();
   const f = e.target, body = Object.fromEntries(new FormData(f));
+  for (const k of ["cel", "lat"]) if (f.elements[k]) body[k] = f.elements[k].checked;
   const url = { fc: "/api/admin/costs", fw: "/api/admin/workers", fr: "/api/admin/roles" }[f.getAttribute("id")];
   try { await api(url, body); show(); } catch (err) { alert(err.message); }
 });
 document.addEventListener("click", async e => {
   const d = e.target.dataset; if (!d) return;
-  const fill = (id, o) => { const f = $(id); for (const [k, v] of Object.entries(o)) if (f.elements[k]) f.elements[k].value = k === "cents" ? "" : v ?? ""; if (o.cents != null) f.elements.importo.value = (o.cents / 100).toFixed(2).replace(".", ","); f.scrollIntoView({ behavior: "smooth" }); };
+  const fill = (id, o) => { const f = $(id); for (const [k, v] of Object.entries(o)) if (f.elements[k]) { if (f.elements[k].type === "checkbox") f.elements[k].checked = !!v; else f.elements[k].value = v ?? ""; } if (o.cents != null) f.elements.importo.value = (o.cents / 100).toFixed(2).replace(".", ","); f.scrollIntoView({ behavior: "smooth" }); };
   try {
     if (d.ed) return fill("#fc", JSON.parse(d.ed));
     if (d.edw) return fill("#fw", JSON.parse(d.edw));

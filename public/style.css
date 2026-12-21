@@ -136,3 +136,6 @@ button.danger{border-color:var(--bkb);color:var(--bkb)}
 .h .board{width:26px;flex:none;align-self:stretch}
 .h .board b{font-size:12px}
 .h .palco{flex-direction:column;justify-content:center}
+.ck2{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:14px}
+.ck2 label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.ck2 input{width:20px;height:20px;min-width:0;flex:none;margin:0;accent-color:#1f4e79}
