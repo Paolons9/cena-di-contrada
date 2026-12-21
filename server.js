@@ -423,6 +423,27 @@ app.post("/api/admin/login", wrap(async (req, res) => {
   res.cookie("adm", adminToken(uid), { httpOnly: true, sameSite: "strict", secure: req.secure, maxAge: 12 * 3600e3, path: "/" });
   res.json({ ok: true });
 }));
+// Accesso automatico da "Gestione Contrada" (app soci): link firmato con SSO_SECRET, valido 2 minuti.
+// /admin/sso?u=<utente>&n=<nome>&t=<ms>&s=<hmac_sha256(SSO_SECRET, u|n|t) in hex>
+const SSO_SECRET = env.SSO_SECRET || "";
+const SSO_MASTERS = (env.SSO_MASTERS || "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean);
+app.get("/admin/sso", wrap(async (req, res) => {
+  const u = clean(req.query.u, 60).toLowerCase(), n = clean(req.query.n, 60), t = Number(req.query.t);
+  const sig = String(req.query.s || "");
+  if (!SSO_SECRET || !u || !n || !t || Math.abs(Date.now() - t) > 120e3 ||
+      !safeEq(sig, crypto.createHmac("sha256", SSO_SECRET).update(`${u}|${n}|${t}`).digest("hex")))
+    return res.status(401).send("Link non valido o scaduto: riaprilo da Gestione Contrada.");
+  let uid = 0;
+  if (!SSO_MASTERS.includes(u)) {
+    const { rows: [x] } = await pool.query(
+      `INSERT INTO sellers (name, pass_hash) VALUES ($1, $2) ON CONFLICT ((lower(name))) DO UPDATE SET name = sellers.name RETURNING id, active`,
+      [n, hashPass(crypto.randomBytes(18).toString("hex"))]);
+    if (!x.active) return res.status(403).send("Il tuo accesso alla vendita è disattivato.");
+    uid = x.id;
+  }
+  res.cookie("adm", adminToken(uid), { httpOnly: true, sameSite: "lax", secure: req.secure, maxAge: 12 * 3600e3, path: "/" });
+  res.redirect(uid ? "/vendita" : "/admin");
+}));
 app.post("/api/admin/logout", (req, res) => { res.clearCookie("adm", { path: "/" }); res.json({ ok: true }); });
 
 app.get("/api/admin/seats", requireAdmin, wrap(async (req, res) => {
