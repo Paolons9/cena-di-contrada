@@ -12,8 +12,8 @@ const BASE_URL = (env.BASE_URL || `http://localhost:${PORT}`).replace(/\/$/, "")
 // Tipi di biglietto (prezzi 2026: intero 28 €, ridotto 15 €, bambini gratis). Sovrascrivibili con TICKETS_JSON.
 const TICKETS = env.TICKETS_JSON ? JSON.parse(env.TICKETS_JSON) : [
   { id: "intero", label: "Intero", cents: 2800, online: true },
-  { id: "ridotto", label: "Ridotto", cents: 1500, online: true },
-  { id: "bambino", label: "Bambino", cents: 0, online: true },
+  { id: "ridotto", label: "Ridotto 6-10 anni", cents: 1500, online: true },
+  { id: "bambino", label: "Bambino 0-5 anni", cents: 0, online: true },
   { id: "omaggio", label: "Omaggio", cents: 0, online: false },
 ];
 const TICKET = Object.fromEntries(TICKETS.map(t => [t.id, t]));

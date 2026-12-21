@@ -28,7 +28,7 @@ se chiude la pagina o torna indietro, si liberano da soli. Due persone non posso
 | `TICKETS_JSON` | | facoltativo, per cambiare tipi e prezzi |
 | `ALLOW_UNPAID_RESERVATIONS` | `1` | solo senza Stripe: online si riserva e si paga in contrada |
 
-Prezzi predefiniti (come 2026): Intero 28 €, Ridotto 15 €, Bambino gratis, Omaggio (solo admin).
+Prezzi predefiniti (come 2026): Intero 28 €, Ridotto 6-10 anni 15 €, Bambino 0-5 anni gratis, Omaggio (solo admin).
 Online serve almeno un biglietto a pagamento per ordine.
 
 ## Stripe
