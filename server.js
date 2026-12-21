@@ -593,13 +593,13 @@ let tessCache = { at: 0, year: 0, names: null, error: null };
 app.get("/api/admin/tesserati", ...M, wrap(async (req, res) => {
   const year = Number(req.query.anno) || new Date(CLOSES_AT || Date.now()).getFullYear();
   if (!SSO_SECRET) return res.json({ year, names: null, error: "Collegamento con Gestione Contrada non configurato." });
-  if (tessCache.year !== year || Date.now() - tessCache.at > 600e3 || req.query.fresh) {
+  if (tessCache.year !== year || Date.now() - tessCache.at > (tessCache.error ? 30e3 : 600e3) || req.query.fresh) {
     const t = String(Date.now()), s = crypto.createHmac("sha256", SSO_SECRET).update(`tesserati|${year}|${t}`).digest("hex");
     try {
-      const r = await fetch(`${SOCI_URL}/cena/tesserati?anno=${year}&t=${t}&s=${s}`, { signal: AbortSignal.timeout(20000) });
+      const r = await fetch(`${SOCI_URL}/cena/tesserati?anno=${year}&t=${t}&s=${s}`, { signal: AbortSignal.timeout(60000) });
       if (!r.ok) throw new Error("Gestione Contrada ha risposto " + r.status);
       tessCache = { at: Date.now(), year, names: (await r.json()).nomi, error: null };
-    } catch (e) { tessCache = { at: Date.now(), year, names: null, error: "Non riesco a leggere i tesserati: " + e.message }; }
+    } catch (e) { tessCache = { at: Date.now(), year, names: null, error: "Non riesco a leggere i tesserati da Gestione Contrada (forse si sta svegliando): riprova tra un minuto." }; }
   }
   res.json({ year, names: tessCache.names, error: tessCache.error });
 }));
