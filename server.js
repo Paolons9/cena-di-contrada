@@ -493,7 +493,8 @@ app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
   if (!name) return res.status(400).json({ error: "Inserisci il nome." });
   const email = clean(req.body.email, 160);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Serve un'email valida: il biglietto arriva lì." });
-  const payMethod = req.body.method === "sumup" ? "sumup" : "contanti";
+  // la tabaccheria (accesso diretto) incassa solo in contanti; SumUp solo da Gestione Contrada
+  const payMethod = req.admin.master && req.body.method === "sumup" ? "sumup" : "contanti";
   const b = await createBooking({ seats, name, email, phone: clean(req.body.phone, 40), notes: clean(req.body.notes, 300),
     source: "cartaceo", payMethod, soldBy: req.admin.name, soldById: req.admin.id, soldGroup: req.admin.group, status: "paid" });
   if (b.conflict) return res.status(409).json({ error: "Posti già occupati: " + b.conflict.join(", "), taken: b.conflict });

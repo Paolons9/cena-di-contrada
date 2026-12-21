@@ -228,6 +228,7 @@ async function load(force) {
     const d = await api("/api/admin/seats");
     data = d;
     if (!$("#topbar").firstChild) topbar($("#topbar"), d.me, d.soci);
+    if (!d.me.master) { $("#pm").value = "contanti"; $("#pm").closest(".row").hidden = true; }
     if (!$("#all").options[1]) $("#all").insertAdjacentHTML("beforeend", d.tickets.map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join(""));
     for (const id of [...sel.keys()]) if (d.seats[id]) { sel.delete(id); say("Un posto selezionato è stato appena preso online: " + seatName(id), 1); }
     if ($("#app").hidden) {
