@@ -86,6 +86,22 @@ async function migrate() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE UNIQUE INDEX IF NOT EXISTS sellers_name ON sellers (lower(name));
+    ALTER TABLE sellers ADD COLUMN IF NOT EXISTS soci BOOLEAN NOT NULL DEFAULT false;
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS sold_group TEXT;
+    CREATE TABLE IF NOT EXISTS costs (
+      id SERIAL PRIMARY KEY, voce TEXT NOT NULL, categoria TEXT, importo_cents INTEGER NOT NULL DEFAULT 0,
+      data DATE, note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS workers (
+      id SERIAL PRIMARY KEY, nome TEXT NOT NULL, telefono TEXT, note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS roles (id SERIAL PRIMARY KEY, nome TEXT NOT NULL, note TEXT);
+    CREATE UNIQUE INDEX IF NOT EXISTS roles_nome ON roles (lower(nome));
+    CREATE TABLE IF NOT EXISTS worker_roles (
+      worker_id INTEGER NOT NULL REFERENCES workers(id) ON DELETE CASCADE,
+      role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+      PRIMARY KEY (worker_id, role_id)
+    );
     CREATE INDEX IF NOT EXISTS booking_seats_booking ON booking_seats(booking_id);
     CREATE INDEX IF NOT EXISTS bookings_pending ON bookings(expires_at) WHERE status = 'pending';
   `);
@@ -103,7 +119,7 @@ const newCode = () => {
 
 // Inserisce la prenotazione e blocca i posti in un'unica transazione.
 // Se anche un solo posto è già preso, annulla tutto e restituisce i posti in conflitto.
-async function createBooking({ seats, name, email, phone, notes, source, payMethod, soldBy, soldById, status, expiresAt }) {
+async function createBooking({ seats, name, email, phone, notes, source, payMethod, soldBy, soldById, soldGroup, status, expiresAt }) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -111,9 +127,9 @@ async function createBooking({ seats, name, email, phone, notes, source, payMeth
     const code = newCode();
     const amount = seats.reduce((a, s) => a + s.cents, 0);
     const { rows: [b] } = await client.query(
-      `INSERT INTO bookings (code,name,email,phone,notes,source,status,amount_cents,expires_at,paid_at,pay_method,sold_by,sold_by_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $7 = 'paid' THEN now() END, $10, $11, $12) RETURNING id, code`,
-      [code, name, email || null, phone || null, notes || null, source, status, amount, expiresAt || null, payMethod, soldBy || null, soldById || null]);
+      `INSERT INTO bookings (code,name,email,phone,notes,source,status,amount_cents,expires_at,paid_at,pay_method,sold_by,sold_by_id,sold_group)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $7 = 'paid' THEN now() END, $10, $11, $12, $13) RETURNING id, code`,
+      [code, name, email || null, phone || null, notes || null, source, status, amount, expiresAt || null, payMethod, soldBy || null, soldById || null, soldGroup || (source === "online" ? "Online" : null)]);
     const { rows } = await client.query(
       `INSERT INTO booking_seats (seat_id, booking_id, ticket, price_cents, guest_name)
        SELECT * FROM unnest($1::text[], array_fill($2::int, ARRAY[$5::int]), $3::text[], $4::int[], $6::text[])
@@ -191,9 +207,11 @@ async function getAdmin(req) {
   if (!m || !ADMIN_PASSWORD) return null;
   const [uid, exp, sig] = decodeURIComponent(m[1]).split(".");
   if (!uid || !exp || !sig || Number(exp) < Date.now() || !safeEq(sig, sign(uid + "." + exp))) return null;
-  if (uid === "0") return { id: 0, name: ADMIN_USER, master: true };
-  const { rows: [u] } = await pool.query(`SELECT id, name FROM sellers WHERE id = $1 AND active`, [Number(uid)]);
-  return u ? { id: u.id, name: u.name, master: false } : null;
+  if (uid === "0") return { id: 0, name: ADMIN_USER, master: true, group: "Contrada" };
+  const g = uid[0] === "g";
+  const { rows: [u] } = await pool.query(`SELECT id, name, soci FROM sellers WHERE id = $1 AND active`, [Number(g ? uid.slice(1) : uid)]);
+  if (!u) return null;
+  return { id: u.id, name: u.name, master: g, soci: g, group: u.soci ? "Contrada" : u.name };
 }
 const requireAdmin = (req, res, next) => getAdmin(req).then(u => {
   if (!u) return res.status(401).json({ error: "Accesso richiesto." });
@@ -426,36 +444,33 @@ app.post("/api/admin/login", wrap(async (req, res) => {
 // Accesso automatico da "Gestione Contrada" (app soci): link firmato con SSO_SECRET, valido 2 minuti.
 // /admin/sso?u=<utente>&n=<nome>&t=<ms>&s=<hmac_sha256(SSO_SECRET, u|n|t) in hex>
 const SSO_SECRET = env.SSO_SECRET || "";
-const SSO_MASTERS = (env.SSO_MASTERS || "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean);
+const SOCI_URL = (env.SOCI_URL || "https://gestione-soci-contrada-pila.onrender.com").replace(/\/$/, "");
 app.get("/admin/sso", wrap(async (req, res) => {
   const u = clean(req.query.u, 60).toLowerCase(), n = clean(req.query.n, 60), t = Number(req.query.t);
   const sig = String(req.query.s || "");
   if (!SSO_SECRET || !u || !n || !t || Math.abs(Date.now() - t) > 120e3 ||
       !safeEq(sig, crypto.createHmac("sha256", SSO_SECRET).update(`${u}|${n}|${t}`).digest("hex")))
     return res.status(401).send("Link non valido o scaduto: riaprilo da Gestione Contrada.");
-  let uid = 0;
-  if (!SSO_MASTERS.includes(u)) {
-    const { rows: [x] } = await pool.query(
-      `INSERT INTO sellers (name, pass_hash) VALUES ($1, $2) ON CONFLICT ((lower(name))) DO UPDATE SET name = sellers.name RETURNING id, active`,
-      [n, hashPass(crypto.randomBytes(18).toString("hex"))]);
-    if (!x.active) return res.status(403).send("Il tuo accesso alla vendita è disattivato.");
-    uid = x.id;
-  }
-  res.cookie("adm", adminToken(uid), { httpOnly: true, sameSite: "lax", secure: req.secure, maxAge: 12 * 3600e3, path: "/" });
-  res.redirect(uid ? "/vendita" : "/admin");
+  // chi arriva da Gestione Contrada ha la sezione completa (vendita + gestione) e vende come "Contrada"
+  const { rows: [x] } = await pool.query(
+    `INSERT INTO sellers (name, pass_hash, soci) VALUES ($1, $2, true) ON CONFLICT ((lower(name))) DO UPDATE SET soci = true RETURNING id, active`,
+    [n, hashPass(crypto.randomBytes(18).toString("hex"))]);
+  if (!x.active) return res.status(403).send("Il tuo accesso alla vendita è disattivato.");
+  res.cookie("adm", adminToken("g" + x.id), { httpOnly: true, sameSite: "lax", secure: req.secure, maxAge: 12 * 3600e3, path: "/" });
+  res.redirect("/admin");
 }));
 app.post("/api/admin/logout", (req, res) => { res.clearCookie("adm", { path: "/" }); res.json({ ok: true }); });
 
 app.get("/api/admin/seats", requireAdmin, wrap(async (req, res) => {
   await purgeExpired();
   const { rows } = await pool.query(`
-    SELECT s.seat_id, s.ticket, s.guest_name, b.code, b.name, b.email, b.phone, b.notes, b.source, b.status, b.created_at, b.pay_method, b.sold_by, b.sold_by_id, s.price_cents
+    SELECT s.seat_id, s.ticket, s.guest_name, b.code, b.name, b.email, b.phone, b.notes, b.source, b.status, b.created_at, b.pay_method, b.sold_by, b.sold_by_id, b.sold_group, s.price_cents
     FROM booking_seats s JOIN bookings b ON b.id = s.booking_id`);
   const seats = {};
   const own = r => req.admin.master || r.sold_by_id === req.admin.id;
-  for (const r of rows) seats[r.seat_id] = !own(r) ? { ticket: r.ticket, status: r.status, cents: r.price_cents, other: true } : { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, cents: r.price_cents, status: r.status, at: r.created_at };
+  for (const r of rows) seats[r.seat_id] = !own(r) ? { ticket: r.ticket, status: r.status, cents: r.price_cents, other: true } : { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, group: r.sold_group || (r.source === "online" ? "Online" : "Contrada"), cents: r.price_cents, status: r.status, at: r.created_at };
   res.set("Cache-Control", "no-store");
-  res.json({ seats, me: req.admin, tickets: TICKETS, payments: !!stripe, mail: !!mailer, open: isOpen(), closesAt: CLOSES_AT });
+  res.json({ seats, me: req.admin, soci: SOCI_URL, tickets: TICKETS, payments: !!stripe, mail: !!mailer, open: isOpen(), closesAt: CLOSES_AT });
 }));
 
 app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
@@ -467,7 +482,7 @@ app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Serve un'email valida: il biglietto arriva lì." });
   const payMethod = req.body.method === "sumup" ? "sumup" : "contanti";
   const b = await createBooking({ seats, name, email, phone: clean(req.body.phone, 40), notes: clean(req.body.notes, 300),
-    source: "cartaceo", payMethod, soldBy: req.admin.name, soldById: req.admin.id, status: "paid" });
+    source: "cartaceo", payMethod, soldBy: req.admin.name, soldById: req.admin.id, soldGroup: req.admin.group, status: "paid" });
   if (b.conflict) return res.status(409).json({ error: "Posti già occupati: " + b.conflict.join(", "), taken: b.conflict });
   sendTicket(b.id);
   res.json({ ok: true, code: b.code });
@@ -519,6 +534,76 @@ app.post("/api/admin/sellers", requireAdmin, requireMaster, wrap(async (req, res
   res.json({ ok: true });
 }));
 
+// ---------- Gestione (solo chi entra da Gestione Contrada o l'amministratore) ----------
+const M = [requireAdmin, requireMaster];
+const cents = v => Math.round(parseFloat(String(v ?? "").replace(",", ".")) * 100);
+
+app.get("/api/admin/costs", ...M, wrap(async (req, res) => {
+  const { rows } = await pool.query(`SELECT id, voce, categoria, importo_cents AS cents, to_char(data, 'YYYY-MM-DD') AS data, note FROM costs ORDER BY data NULLS LAST, id`);
+  res.json({ costs: rows });
+}));
+app.post("/api/admin/costs", ...M, wrap(async (req, res) => {
+  const id = Number(req.body.id) || 0;
+  if (req.body.delete) { await pool.query(`DELETE FROM costs WHERE id = $1`, [id]); return res.json({ ok: true }); }
+  const voce = clean(req.body.voce, 120), c = cents(req.body.importo);
+  if (!voce || !Number.isFinite(c)) return res.status(400).json({ error: "Servono voce e importo." });
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(req.body.data || "") ? req.body.data : null;
+  const v = [voce, clean(req.body.categoria, 60) || null, c, data, clean(req.body.note, 300) || null];
+  if (id) await pool.query(`UPDATE costs SET voce=$2, categoria=$3, importo_cents=$4, data=$5, note=$6 WHERE id=$1`, [id, ...v]);
+  else await pool.query(`INSERT INTO costs (voce, categoria, importo_cents, data, note) VALUES ($1,$2,$3,$4,$5)`, v);
+  res.json({ ok: true });
+}));
+
+app.get("/api/admin/workers", ...M, wrap(async (req, res) => {
+  const [{ rows: workers }, { rows: roles }, { rows: links }] = await Promise.all([
+    pool.query(`SELECT id, nome, telefono, note FROM workers ORDER BY lower(nome)`),
+    pool.query(`SELECT id, nome, note FROM roles ORDER BY lower(nome)`),
+    pool.query(`SELECT worker_id, role_id FROM worker_roles`)]);
+  res.json({ workers, roles, links });
+}));
+app.post("/api/admin/workers", ...M, wrap(async (req, res) => {
+  const id = Number(req.body.id) || 0;
+  if (req.body.delete) { await pool.query(`DELETE FROM workers WHERE id = $1`, [id]); return res.json({ ok: true }); }
+  const nome = clean(req.body.nome, 100);
+  if (!nome) return res.status(400).json({ error: "Scrivi il nome." });
+  const v = [nome, clean(req.body.telefono, 40) || null, clean(req.body.note, 300) || null];
+  if (id) await pool.query(`UPDATE workers SET nome=$2, telefono=$3, note=$4 WHERE id=$1`, [id, ...v]);
+  else await pool.query(`INSERT INTO workers (nome, telefono, note) VALUES ($1,$2,$3)`, v);
+  res.json({ ok: true });
+}));
+app.post("/api/admin/roles", ...M, wrap(async (req, res) => {
+  const id = Number(req.body.id) || 0;
+  if (req.body.delete) { await pool.query(`DELETE FROM roles WHERE id = $1`, [id]); return res.json({ ok: true }); }
+  if (req.body.assign !== undefined) {
+    const w = Number(req.body.worker) || 0;
+    if (req.body.assign) await pool.query(`INSERT INTO worker_roles VALUES ($1,$2) ON CONFLICT DO NOTHING`, [w, id]);
+    else await pool.query(`DELETE FROM worker_roles WHERE worker_id=$1 AND role_id=$2`, [w, id]);
+    return res.json({ ok: true });
+  }
+  const nome = clean(req.body.nome, 80);
+  if (!nome) return res.status(400).json({ error: "Scrivi il nome del ruolo." });
+  const r = id ? await pool.query(`UPDATE roles SET nome=$2, note=$3 WHERE id=$1`, [id, nome, clean(req.body.note, 300) || null])
+    : await pool.query(`INSERT INTO roles (nome, note) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [nome, clean(req.body.note, 300) || null]);
+  if (!r.rowCount) return res.status(409).json({ error: "Esiste già un ruolo con questo nome." });
+  res.json({ ok: true });
+}));
+
+// Tesserati dell'anno, letti da Gestione Contrada (solo nomi), con cache di 10 minuti.
+let tessCache = { at: 0, year: 0, names: null, error: null };
+app.get("/api/admin/tesserati", ...M, wrap(async (req, res) => {
+  const year = Number(req.query.anno) || new Date(CLOSES_AT || Date.now()).getFullYear();
+  if (!SSO_SECRET) return res.json({ year, names: null, error: "Collegamento con Gestione Contrada non configurato." });
+  if (tessCache.year !== year || Date.now() - tessCache.at > 600e3 || req.query.fresh) {
+    const t = String(Date.now()), s = crypto.createHmac("sha256", SSO_SECRET).update(`tesserati|${year}|${t}`).digest("hex");
+    try {
+      const r = await fetch(`${SOCI_URL}/cena/tesserati?anno=${year}&t=${t}&s=${s}`, { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) throw new Error("Gestione Contrada ha risposto " + r.status);
+      tessCache = { at: Date.now(), year, names: (await r.json()).nomi, error: null };
+    } catch (e) { tessCache = { at: Date.now(), year, names: null, error: "Non riesco a leggere i tesserati: " + e.message }; }
+  }
+  res.json({ year, names: tessCache.names, error: tessCache.error });
+}));
+
 app.get("/api/admin/export.csv", requireAdmin, requireMaster, wrap(async (req, res) => {
   const { rows } = await pool.query(`
     SELECT s.seat_id, s.ticket, s.guest_name, s.price_cents, b.code, b.name, b.email, b.phone, b.pay_method, b.sold_by, b.status, b.created_at, b.notes
@@ -561,6 +646,7 @@ app.get("/api/booking/:code/pdf", wrap(async (req, res) => {
 
 app.get("/healthz", (req, res) => res.send("ok"));
 app.get(["/vendita", "/tabaccheria"], (req, res) => res.sendFile(path.join(__dirname, "public", "admin.html")));
+app.get("/gestione", (req, res) => res.sendFile(path.join(__dirname, "public", "gestione.html")));
 app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: "5m" }));
 
 app.use((err, req, res, next) => {

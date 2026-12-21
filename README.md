@@ -53,3 +53,7 @@ DATABASE_URL=postgres://... ADMIN_PASSWORD=... node server.js
 - Ogni vendita dal tablet è sempre pagata (contanti o SumUp) e registra chi l'ha fatta: si vede nei totali, nel dettaglio del posto e nell'elenco Excel ("Venduto da").
 - Un venditore può liberare solo i posti venduti da lui; l'amministratore principale tutti.
 - Dopo la vendita il tablet mostra il biglietto a schermo intero (QR, posti, cartina) da fotografare, con "Stampa / PDF" per chi non ha il telefono.
+
+## Sezione dentro Gestione Contrada
+
+Chi entra dal pulsante "Cena di contrada" di Gestione Contrada (variabili `SSO_SECRET` qui e `CENA_SSO_SECRET` là, stesso valore) vede la vendita con il menu: Gestione (lista prenotati, tavoli, venditori, Excel), Statistiche (grafici, costi, conto economico), Lavoratori (persone e ruoli). Le sue vendite contano come "Contrada". I tesserati dell'anno arrivano da Gestione Contrada (`SOCI_URL`, endpoint firmato `/cena/tesserati`). L'app aperta direttamente con un accesso da venditore (es. tabaccheria) mostra solo la vendita.

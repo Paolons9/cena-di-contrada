@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Gestione - Cena di Contrada</title>
+<link rel="icon" href="/scudo.png">
+<link rel="stylesheet" href="/topbar.css">
+<style>
+:root{--blu:#1f4e79;--blu2:#2e6da4;--grigio:#f4f6f8;--bordo:#d8dee6;--ok:#e2efda;--stop:#f8cbad}
+*{box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;margin:0;background:var(--grigio);color:#222;font-size:15px}
+main{max-width:1200px;margin:22px auto;padding:0 16px}
+.card{background:#fff;border:1px solid var(--bordo);border-radius:8px;padding:18px;margin-bottom:18px}
+h2{font-size:17px;margin:0 0 14px;color:var(--blu)}
+h3{font-size:15px;margin:18px 0 8px;color:var(--blu2)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{background:var(--blu);color:#fff;text-align:left;padding:9px 10px;font-weight:600}
+td{padding:8px 10px;border-bottom:1px solid var(--bordo);vertical-align:top}
+tr:nth-child(even) td{background:#fafbfc}
+tr:hover td{background:#eef4fa}
+td.n,th.n{text-align:right;white-space:nowrap}
+input,select,textarea{font:inherit;padding:8px 10px;border:1px solid var(--bordo);border-radius:6px;width:100%;background:#fff}
+input:focus,select:focus{outline:2px solid var(--blu2);outline-offset:-1px}
+label{display:block;font-size:13px;color:#555;margin-bottom:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;align-items:end}
+.btn{display:inline-block;background:var(--blu);color:#fff;border:0;border-radius:6px;padding:9px 16px;font:inherit;cursor:pointer;text-decoration:none}
+.btn:hover{background:var(--blu2)}
+.btn.secondario{background:#e8edf3;color:var(--blu)}
+.btn.piccolo{padding:4px 10px;font-size:13px}
+.btn.pericolo{background:#b02a37}
+.badge{display:inline-block;padding:3px 9px;border-radius:12px;font-size:12px;font-weight:600;white-space:nowrap}
+.b-si{background:var(--ok);color:#1e5631}.b-no{background:#e8edf3;color:#555}
+.muted{color:#666;font-size:13px}
+.avviso{border-left:4px solid #d9a441;background:#fff8e6;padding:12px 14px;border-radius:0 6px 6px 0;margin-bottom:14px}
+a{color:var(--blu)}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.kpi div{background:#fff;border:1px solid var(--bordo);border-radius:8px;padding:14px 16px}
+.kpi b{display:block;font-size:26px;color:var(--blu)}
+.kpi span{color:#666;font-size:13px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px}
+.bars{display:grid;grid-template-columns:max-content 1fr max-content;gap:8px 12px;align-items:center;font-size:14px}
+.bars .t{height:22px;background:#eef1f5;border-radius:4px;overflow:hidden}
+.bars .f{height:100%;background:var(--blu);border-radius:0 4px 4px 0;min-width:2px}
+.bars .v{font-variant-numeric:tabular-nums;color:#333}
+.bars .row{display:contents}
+.bars .row:hover .f{background:var(--blu2)}
+.tavoli{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.tavolo h3{margin:0 0 8px;display:flex;justify-content:space-between}
+.tavolo ol{margin:0;padding-left:26px;font-size:14px;columns:1}
+.tavolo li{padding:2px 0}.tavolo li.libero{color:#aaa}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:#eef4fa;border:1px solid var(--bordo);border-radius:14px;padding:3px 4px 3px 10px;font-size:13.5px}
+.chip button{border:0;background:#dbe6f2;border-radius:50%;width:20px;height:20px;cursor:pointer;color:var(--blu)}
+.tot td{font-weight:700;background:#eef4fa!important}
+.ris{font-size:22px;font-weight:800}
+.ris.pos{color:#1e5631}.ris.neg{color:#b02a37}
+.cerca{max-width:360px;margin-bottom:12px}
+[hidden]{display:none!important}
+@media (max-width:700px){table.impila thead{display:none}table.impila tr{display:flex;flex-wrap:wrap;gap:4px 12px;padding:10px 12px;border-bottom:1px solid var(--bordo)}table.impila td{display:block;border:0;padding:0;background:none!important}table.impila td:first-child{flex-basis:100%;font-weight:600}}
+</style>
+</head>
+<body>
+<div id="topbar"></div>
+<main id="main"><div class="card muted">Caricamento…</div></main>
+<script src="/layout.js"></script>
+<script src="/nav.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const euro = c => (c / 100).toLocaleString("it-IT", { style: "currency", currency: "EUR" });
+async function api(url, body) {
+  const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { location.href = "/admin"; throw new Error("Accesso richiesto"); }
+  if (!r.ok) throw new Error(j.error || "Errore " + r.status);
+  return j;
+}
+const norm = s => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(Boolean).sort().join(" ");
+const METHOD = { contanti: "Contanti", sumup: "SumUp", carta: "Stripe (online)" };
+let D = null, TESS = null, tessSet = null;
+
+const people = () => Object.entries(D.seats).filter(([, b]) => b.status === "paid" || b.status === "reserved")
+  .map(([id, b]) => ({ id, t: +id.split("-")[0], n: +id.split("-")[1], ...b, who: b.guest || b.name }))
+  .sort((a, b) => a.t - b.t || a.n - b.n);
+const ticketLabel = id => (D.tickets.find(t => t.id === id) || {}).label || id;
+const socio = p => (tessSet ? (tessSet.has(norm(p.who)) ? '<span class="badge b-si">socio</span>' : '<span class="badge b-no">no</span>') : "");
+
+function bars(rows, money) {
+  const max = Math.max(1, ...rows.map(r => r[1]));
+  return `<div class="bars">${rows.map(([k, v, extra]) => `<div class="row" title="${esc(k)}: ${v}${extra ? " · " + esc(extra) : ""}"><span>${esc(k)}</span><div class="t"><div class="f" style="width:${(v / max) * 100}%"></div></div><span class="v"><b>${v}</b>${extra ? " · " + esc(extra) : ""}</span></div>`).join("")}</div>`;
+}
+const groupBy = (list, f) => { const m = new Map(); for (const x of list) { const k = f(x); m.set(k, [...(m.get(k) || []), x]); } return m; };
+const sumC = l => l.reduce((a, p) => a + (p.cents || 0), 0);
+
+const PAGES = {
+  async prenotati() {
+    const list = people();
+    return `<div class="card"><h2>Lista prenotati (${list.length})</h2>
+      <input class="cerca" id="q" type="search" placeholder="Cerca per nome, chi ha comprato o codice">
+      ${TESS?.error ? `<div class="avviso">${esc(TESS.error)}</div>` : ""}
+      <table class="impila"><thead><tr><th>Nome</th><th>Posto</th><th>Biglietto</th><th>Comprato da</th><th>Venduto da</th><th>Pagamento</th>${tessSet ? `<th>Tessera ${TESS.year}</th>` : ""}<th>Codice</th></tr></thead>
+      <tbody id="rows">${list.map(p => `<tr data-s="${esc(norm(p.who + " " + p.name + " " + p.code))}"><td>${esc(p.who)}</td>
+        <td><a href="/admin?seat=${p.id}">Tavolo ${p.t} · posto ${p.n}</a></td><td>${esc(ticketLabel(p.ticket))}</td><td>${esc(p.name)}</td>
+        <td>${esc(p.group === "Contrada" && p.seller ? "Contrada (" + p.seller + ")" : p.group)}</td><td>${esc(METHOD[p.method] || p.method || "")}${p.status === "reserved" ? " (prova)" : ""}</td>
+        ${tessSet ? `<td>${socio(p)}</td>` : ""}<td>${esc(p.code)}</td></tr>`).join("")}</tbody></table></div>`;
+  },
+  async tavoli() {
+    const by = id => D.seats[id];
+    const card = t => {
+      const n = LAYOUT.capacity(t); let used = 0, li = "";
+      for (let i = 1; i <= n; i++) { const b = by(t + "-" + i); if (b) used++; li += b ? `<li><a href="/admin?seat=${t}-${i}">${esc(b.guest || b.name || "occupato")}</a></li>` : `<li class="libero">libero</li>`; }
+      return `<div class="card tavolo"><h3><span>Tavolo ${t}</span><span class="muted">${used}/${n}</span></h3><ol>${li}</ol></div>`;
+    };
+    const ts = []; for (let t = 1; t <= 30; t++) ts.push(t);
+    return `<h2>Tavoli</h2><div class="tavoli">${ts.map(card).join("")}</div>`;
+  },
+  async statistiche() {
+    const list = people().filter(p => p.status === "paid");
+    const tickets = D.tickets.map(t => { const l = list.filter(p => p.ticket === t.id); return [t.label, l.length, euro(sumC(l))]; });
+    const grp = [...groupBy(list, p => p.group === "Online" ? "Online (Stripe)" : p.group)].map(([k, l]) => [k, l.length, euro(sumC(l))]).sort((a, b) => b[1] - a[1]);
+    const met = ["contanti", "sumup", "carta"].map(m => { const l = list.filter(p => p.method === m); return [METHOD[m], l.length, euro(sumC(l))]; });
+    const contr = [...groupBy(list.filter(p => p.group === "Contrada"), p => p.seller || "—")].map(([k, l]) => [k, l.length, euro(sumC(l))]).sort((a, b) => b[1] - a[1]);
+    let tess = `<div class="avviso">${esc(TESS?.error || "Tesserati non disponibili.")}</div>`;
+    if (tessSet) { const si = list.filter(p => tessSet.has(norm(p.who))).length; tess = bars([["Tesserati " + TESS.year, si], ["Non tesserati", list.length - si]]) + `<p class="muted">Confronto per nome e cognome con Gestione Contrada: chi ha scritto il nome diversamente risulta non tesserato.</p>`; }
+    const taken = Object.keys(D.seats).length;
+    return `<div class="kpi"><div><b>${list.length}</b><span>prenotati pagati</span></div><div><b>${euro(sumC(list))}</b><span>incassato</span></div>
+        <div><b>${LAYOUT.TOTAL - taken}</b><span>posti liberi su ${LAYOUT.TOTAL}</span></div><div><b>${new Set(list.map(p => p.code)).size}</b><span>acquisti</span></div></div>
+      <div class="charts">
+        <div class="card"><h2>Per biglietto</h2>${bars(tickets)}</div>
+        <div class="card"><h2>Per venditore</h2>${bars(grp)}</div>
+        <div class="card"><h2>Per pagamento</h2>${bars(met)}</div>
+        <div class="card"><h2>Tesserati ${TESS?.year || ""}</h2>${tess}</div>
+        ${contr.length ? `<div class="card"><h2>Contrada: chi ha venduto</h2>${bars(contr)}</div>` : ""}
+      </div>`;
+  },
+  async costi() {
+    const { costs } = await api("/api/admin/costs");
+    const tot = costs.reduce((a, c) => a + c.cents, 0);
+    return `<div class="card"><h2>Nuovo costo</h2><form id="fc" class="grid">
+        <input type="hidden" name="id"><div><label>Voce</label><input name="voce" required placeholder="es. Pane, SIAE, Noleggio panche"></div>
+        <div><label>Categoria</label><input name="categoria" list="cats" placeholder="es. Cibo, Bevande, Allestimento"></div>
+        <div><label>Importo €</label><input name="importo" inputmode="decimal" required placeholder="0,00"></div>
+        <div><label>Data</label><input name="data" type="date"></div>
+        <div style="grid-column:1/-1"><label>Note</label><input name="note"></div>
+        <div><button class="btn">Salva</button> <button type="reset" class="btn secondario">Pulisci</button></div></form>
+        <datalist id="cats">${[...new Set(costs.map(c => c.categoria).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join("")}</datalist></div>
+      <div class="card"><h2>Costi (${costs.length})</h2><table class="impila"><thead><tr><th>Voce</th><th>Categoria</th><th>Data</th><th>Note</th><th class="n">Importo</th><th></th></tr></thead><tbody>
+        ${costs.map(c => `<tr><td>${esc(c.voce)}</td><td>${esc(c.categoria || "")}</td><td>${c.data ? new Date(c.data).toLocaleDateString("it-IT") : ""}</td><td>${esc(c.note || "")}</td><td class="n">${euro(c.cents)}</td>
+          <td class="n"><button class="btn secondario piccolo" data-ed='${esc(JSON.stringify(c))}'>Modifica</button> <button class="btn pericolo piccolo" data-del="${c.id}">Elimina</button></td></tr>`).join("")}
+        <tr class="tot"><td colspan="4">Totale costi</td><td class="n">${euro(tot)}</td><td></td></tr></tbody></table></div>`;
+  },
+  async conto() {
+    const { costs } = await api("/api/admin/costs");
+    const list = people().filter(p => p.status === "paid");
+    const ent = D.tickets.map(t => [t.label, list.filter(p => p.ticket === t.id)]).filter(([, l]) => l.length);
+    const totE = sumC(list), totU = costs.reduce((a, c) => a + c.cents, 0), ris = totE - totU;
+    const cat = [...groupBy(costs, c => c.categoria || "Altro")].map(([k, l]) => [k, l.reduce((a, c) => a + c.cents, 0)]);
+    return `<div class="charts"><div class="card"><h2>Entrate</h2><table><thead><tr><th>Biglietti</th><th class="n">Numero</th><th class="n">Importo</th></tr></thead><tbody>
+        ${ent.map(([k, l]) => `<tr><td>${esc(k)}</td><td class="n">${l.length}</td><td class="n">${euro(sumC(l))}</td></tr>`).join("")}
+        ${["contanti", "sumup", "carta"].map(m => `<tr><td class="muted">di cui ${esc(METHOD[m])}</td><td></td><td class="n muted">${euro(sumC(list.filter(p => p.method === m)))}</td></tr>`).join("")}
+        <tr class="tot"><td>Totale entrate</td><td class="n">${list.length}</td><td class="n">${euro(totE)}</td></tr></tbody></table></div>
+      <div class="card"><h2>Uscite</h2><table><thead><tr><th>Categoria</th><th class="n">Importo</th></tr></thead><tbody>
+        ${cat.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${euro(v)}</td></tr>`).join("") || `<tr><td colspan="2" class="muted">Nessun costo inserito: aggiungili in <a href="#costi">Costi</a>.</td></tr>`}
+        <tr class="tot"><td>Totale uscite</td><td class="n">${euro(totU)}</td></tr></tbody></table></div></div>
+      <div class="card"><h2>Risultato</h2><div class="ris ${ris >= 0 ? "pos" : "neg"}">${ris >= 0 ? "Guadagno" : "Perdita"} ${euro(Math.abs(ris))}</div>
+        <p class="muted">Entrate dei biglietti pagati meno i costi inseriti. Le commissioni di Stripe e SumUp vanno inserite come costo.</p></div>`;
+  },
+  async persone() {
+    const W = await api("/api/admin/workers");
+    const rolesOf = id => W.links.filter(l => l.worker_id === id).map(l => (W.roles.find(r => r.id === l.role_id) || {}).nome).filter(Boolean);
+    return `<div class="card"><h2>Nuova persona</h2><form id="fw" class="grid"><input type="hidden" name="id">
+        <div><label>Nome e cognome</label><input name="nome" required></div><div><label>Telefono</label><input name="telefono" type="tel"></div>
+        <div><label>Note</label><input name="note"></div><div><button class="btn">Salva</button> <button type="reset" class="btn secondario">Pulisci</button></div></form></div>
+      <div class="card"><h2>Persone (${W.workers.length})</h2><table class="impila"><thead><tr><th>Nome</th><th>Telefono</th><th>Ruoli</th><th>Note</th><th></th></tr></thead><tbody>
+        ${W.workers.map(w => `<tr><td>${esc(w.nome)}</td><td>${esc(w.telefono || "")}</td><td>${rolesOf(w.id).map(r => `<span class="badge b-no">${esc(r)}</span>`).join(" ")}</td><td>${esc(w.note || "")}</td>
+          <td class="n"><button class="btn secondario piccolo" data-edw='${esc(JSON.stringify(w))}'>Modifica</button> <button class="btn pericolo piccolo" data-delw="${w.id}">Elimina</button></td></tr>`).join("")}</tbody></table></div>`;
+  },
+  async ruoli() {
+    const W = await api("/api/admin/workers");
+    const who = rid => W.links.filter(l => l.role_id === rid).map(l => W.workers.find(w => w.id === l.worker_id)).filter(Boolean);
+    return `<div class="card"><h2>Nuovo ruolo</h2><form id="fr" class="grid"><div><label>Ruolo</label><input name="nome" required placeholder="es. Cucina, Cassa, Camerieri, Bar"></div>
+        <div><label>Note</label><input name="note"></div><div><button class="btn">Aggiungi</button></div></form></div>
+      <div class="charts">${W.roles.map(r => { const ws = who(r.id); return `<div class="card"><h2 style="display:flex;justify-content:space-between">${esc(r.nome)} <span class="muted">${ws.length} ${ws.length === 1 ? "persona" : "persone"}</span></h2>
+        ${r.note ? `<p class="muted">${esc(r.note)}</p>` : ""}
+        <div class="chips">${ws.map(w => `<span class="chip">${esc(w.nome)}<button title="Togli" data-un="${r.id}:${w.id}">×</button></span>`).join("") || '<span class="muted">Nessuno</span>'}</div>
+        <div class="grid" style="margin-top:12px"><select data-add="${r.id}"><option value="">Aggiungi persona…</option>${W.workers.filter(w => !ws.includes(w)).map(w => `<option value="${w.id}">${esc(w.nome)}</option>`).join("")}</select>
+        <div><button class="btn pericolo piccolo" data-delr="${r.id}">Elimina ruolo</button></div></div></div>`; }).join("") || '<div class="card muted">Nessun ruolo. Aggiungine uno qui sopra, poi assegna le persone (le persone si inseriscono in <a href="#persone">Persone</a>).</div>'}</div>`;
+  },
+};
+
+async function show() {
+  const page = (location.hash || "#prenotati").slice(1);
+  try {
+    D = await api("/api/admin/seats");
+    if (!D.me.master) { location.href = "/admin"; return; }
+    if (!$("#topbar").firstChild) topbar($("#topbar"), D.me, D.soci);
+    if (!TESS && ["prenotati", "statistiche"].includes(page)) {
+      TESS = await api("/api/admin/tesserati").catch(e => ({ error: e.message }));
+      tessSet = TESS.names ? new Set(TESS.names.map(norm)) : null;
+    }
+    $("#main").innerHTML = await (PAGES[page] || PAGES.prenotati)();
+    document.title = (document.querySelector("#main h2")?.textContent || "Gestione") + " - Cena di Contrada";
+  } catch (e) { $("#main").innerHTML = `<div class="card avviso">${esc(e.message)}</div>`; }
+}
+addEventListener("hashchange", () => { $("#topbar").innerHTML = ""; show(); });
+
+document.addEventListener("input", e => {
+  if (e.target.id !== "q") return;
+  const q = norm(e.target.value);
+  document.querySelectorAll("#rows tr").forEach(tr => tr.hidden = !!q && !q.split(" ").every(w => tr.dataset.s.includes(w)));
+});
+document.addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target, body = Object.fromEntries(new FormData(f));
+  const url = { fc: "/api/admin/costs", fw: "/api/admin/workers", fr: "/api/admin/roles" }[f.getAttribute("id")];
+  try { await api(url, body); show(); } catch (err) { alert(err.message); }
+});
+document.addEventListener("click", async e => {
+  const d = e.target.dataset; if (!d) return;
+  const fill = (id, o) => { const f = $(id); for (const [k, v] of Object.entries(o)) if (f.elements[k]) f.elements[k].value = k === "cents" ? "" : v ?? ""; if (o.cents != null) f.elements.importo.value = (o.cents / 100).toFixed(2).replace(".", ","); f.scrollIntoView({ behavior: "smooth" }); };
+  try {
+    if (d.ed) return fill("#fc", JSON.parse(d.ed));
+    if (d.edw) return fill("#fw", JSON.parse(d.edw));
+    if (d.del && confirm("Eliminare questo costo?")) { await api("/api/admin/costs", { id: d.del, delete: true }); show(); }
+    if (d.delw && confirm("Eliminare questa persona?")) { await api("/api/admin/workers", { id: d.delw, delete: true }); show(); }
+    if (d.delr && confirm("Eliminare questo ruolo?")) { await api("/api/admin/roles", { id: d.delr, delete: true }); show(); }
+    if (d.un) { const [r, w] = d.un.split(":"); await api("/api/admin/roles", { id: r, worker: w, assign: false }); show(); }
+  } catch (err) { alert(err.message); }
+});
+document.addEventListener("change", async e => {
+  const r = e.target.dataset?.add; if (!r || !e.target.value) return;
+  try { await api("/api/admin/roles", { id: r, worker: e.target.value, assign: true }); show(); } catch (err) { alert(err.message); }
+});
+show();
+</script>
+</body></html>

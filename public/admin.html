@@ -2,13 +2,15 @@
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Admin - Cena di Contrada</title>
+<title>Vendita - Cena di Contrada</title>
 <link rel="icon" href="/scudo.png">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/topbar.css">
 <style>
-  .tools{max-width:1100px;margin:0 auto;padding:0 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  .tools input{max-width:320px}
-  .stats{max-width:1100px;margin:4px auto 0;padding:0 16px}
+  :root{--bg:#f4f6f8}body{background:#f4f6f8}
+  .legend{padding:8px 16px 0;font-size:13.5px}
+  .legend .cnt{margin-left:auto;color:#1d1d1b}
+  .legend .cnt b{color:#1f4e79}
   .det b.big{font-size:16px}
   .det .row input{flex:1 1 200px}
   #tk{position:fixed;inset:0;z-index:60;background:#fff;overflow:auto}
@@ -33,15 +35,8 @@
 </div>
 
 <div id="app" hidden>
-<header><img src="/scudo.png" alt=""><div><h1 id="ttl">Gestione posti</h1><div class="sub"><b id="who"></b> · Tocca i posti liberi per una vendita, o un posto occupato per vedere chi c'è.</div></div></header>
-<div class="stats" id="stats"></div>
-<div class="tools">
-  <input id="q" type="search" placeholder="Cerca nome, telefono o codice">
-  <a class="g2" id="exp" hidden href="/api/admin/export.csv">Scarica elenco (Excel)</a>
-  <button class="g2" id="usr" hidden>Venditori</button>
-  <button class="g2" id="out">Esci</button>
-</div>
-<div class="legend"><span><i style="background:var(--free);border-color:var(--freeb)"></i>Libero</span><span><i style="background:var(--bk);border-color:var(--bkb)"></i>Pagato</span><span><i style="background:var(--res);border-color:var(--resb)"></i>Prova (non pagato)</span><span><i style="background:var(--pend);border-color:var(--pendb)"></i>Pagamento online in corso</span><span><i style="background:var(--sel);border-color:var(--sel)"></i>Selezionato</span></div>
+<div id="topbar"></div>
+<div class="legend"><span><i style="background:var(--free);border-color:var(--freeb)"></i>Libero</span><span><i style="background:var(--bk);border-color:var(--bkb)"></i>Occupato</span><span><i style="background:var(--sel);border-color:var(--sel)"></i>Selezionato</span><span id="stats" class="cnt"></span></div>
 <div class="scroll"><div class="map" id="map"></div></div>
 
 <div class="bar"><div class="in">
@@ -104,6 +99,7 @@
 
 <script src="/layout.js"></script>
 <script src="/map.js"></script>
+<script src="/nav.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -128,23 +124,8 @@ function seatState(id) {
 }
 
 function renderTop() {
-  const all = Object.values(data.seats), cnt = s => all.filter(b => b.status === s).length;
-  const paid = all.filter(b => b.status === "paid");
-  const sum = f => { const x = paid.filter(f); return `<b>${x.length}</b> · <b>${euro(x.reduce((a, b) => a + (b.cents ?? T(b.ticket).cents), 0))}</b>`; };
-  if (!data.me.master) {
-    const mine = paid.filter(b => !b.other);
-    const ms = f => { const x = mine.filter(f); return `<b>${x.length}</b> · <b>${euro(x.reduce((a, b) => a + b.cents, 0))}</b>`; };
-    $("#stats").innerHTML = `<span><b>${LAYOUT.TOTAL - all.length}</b> posti liberi</span><span>Le tue vendite ${ms(() => true)}</span><span>Contanti ${ms(b => b.method === "contanti")}</span><span>SumUp ${ms(b => b.method === "sumup")}</span>` +
-      (query ? `<span>Trovati <b>${all.filter(matches).length}</b> posti</span>` : "");
-  } else {
-  const sellers = [...new Set(paid.map(seller))].sort((a, b) => (a === "Online") - (b === "Online") || a.localeCompare(b));
-  $("#stats").innerHTML = `<span><b>${LAYOUT.TOTAL - all.length}</b> liberi</span><span><b>${paid.length}</b> venduti · ${sum(() => true).split(" · ")[1]}</span>` +
-    sellers.map(n => `<span>${esc(n)} ${sum(b => seller(b) === n)}</span>`).join("") +
-    `<span>Contanti ${sum(b => b.method === "contanti")}</span><span>SumUp ${sum(b => b.method === "sumup")}</span><span>Carta online ${sum(b => b.method === "carta")}</span>` +
-    (cnt("pending") ? `<span><b>${cnt("pending")}</b> in pagamento online</span>` : "") +
-    (cnt("reserved") ? `<span><b>${cnt("reserved")}</b> di prova</span>` : "") +
-    (query ? `<span>Trovati <b>${all.filter(matches).length}</b> posti</span>` : "");
-  }
+  const taken = Object.keys(data.seats).length;
+  $("#stats").innerHTML = `<b>${LAYOUT.TOTAL - taken}</b> liberi · <b>${taken}</b> occupati`;
   const n = sel.size;
   $("#sum").innerHTML = n ? `<b>${n} ${n === 1 ? "posto" : "posti"} selezionati</b><div class="small muted">${[...sel.keys()].map(seatName).join(", ")}</div>` : `<b>Tocca i posti</b><div class="small muted">Liberi per vendere, occupati per i dettagli.</div>`;
   $("#next").hidden = $("#clr").hidden = !n;
@@ -245,7 +226,8 @@ async function loadSellers() {
     d.sellers.map(u => `<div class="guest" data-id="${u.id}"><b>${esc(u.name)}</b> ${u.active ? "" : '<span class="muted small">(disattivato)</span>'}
       <div class="row"><button class="g2" data-u="pw">Nuova password</button><button class="g2${u.active ? " danger" : ""}" data-u="${u.active ? "off" : "on"}">${u.active ? "Disattiva" : "Riattiva"}</button></div></div>`).join("");
 }
-$("#usr").onclick = async () => { closeAll(); $("#usheet").hidden = false; document.body.style.overflow = "hidden"; ssay($("#umsg"), ""); try { await loadSellers(); } catch (e) { ssay($("#umsg"), e.message, 1); } };
+async function openSellers() { closeAll(); $("#usheet").hidden = false; document.body.style.overflow = "hidden"; ssay($("#umsg"), ""); try { await loadSellers(); } catch (e) { ssay($("#umsg"), e.message, 1); } }
+addEventListener("hashchange", () => { if (location.hash === "#venditori" && data?.me.master) openSellers(); });
 $("#uadd").onclick = async () => {
   try { await api("/api/admin/sellers", { name: $("#unm").value, password: $("#upw").value }); ssay($("#umsg"), "Venditore " + $("#unm").value.trim() + " aggiunto."); $("#unm").value = $("#upw").value = ""; await loadSellers(); }
   catch (e) { ssay($("#umsg"), e.message, 1); }
@@ -260,7 +242,6 @@ $("#ulist").addEventListener("click", async e => {
 const PM = "cena-pagamento";
 try { const v = localStorage.getItem(PM); if (v) $("#pm").value = v; } catch {}
 $("#pm").addEventListener("change", () => localStorage.setItem(PM, $("#pm").value));
-$("#q").addEventListener("input", e => { query = e.target.value.trim().toLowerCase(); view.refresh(); renderTop(); });
 
 function onMapClick(e) {
   const el = e.target.closest(".seat"); if (!el) return;
@@ -276,18 +257,16 @@ async function load(force) {
   try {
     const d = await api("/api/admin/seats");
     data = d;
-    $("#who").textContent = "Accesso: " + d.me.name; $("#usr").hidden = $("#exp").hidden = !d.me.master;
-    if (!d.me.master) {
-      document.title = "Vendita biglietti"; $("#ttl").textContent = "Vendita biglietti";
-      $("#q").placeholder = "Cerca tra le tue vendite";
-      document.querySelector(".legend").innerHTML = '<span><i style="background:var(--free);border-color:var(--freeb)"></i>Libero</span><span><i style="background:var(--bk);border-color:var(--bkb)"></i>Venduto</span><span><i style="background:var(--sel);border-color:var(--sel)"></i>Selezionato</span>';
-    }
+    if (!$("#topbar").firstChild) topbar($("#topbar"), d.me, d.soci);
     if (!$("#all").options[1]) $("#all").insertAdjacentHTML("beforeend", d.tickets.map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join(""));
     for (const id of [...sel.keys()]) if (d.seats[id]) { sel.delete(id); say("Un posto selezionato è stato appena preso online: " + seatName(id), 1); }
     if ($("#app").hidden) {
       $("#login").hidden = true; $("#app").hidden = false;
       view = MapView($("#map"), seatState);
       $("#map").addEventListener("click", onMapClick);
+      const want = new URLSearchParams(location.search).get("seat");
+      if (want && d.seats[want] && !d.seats[want].other) { focus = want; view.refresh(); renderDetail(); open("#dsheet"); }
+      if (location.hash === "#venditori" && d.me.master) openSellers();
     } else {
       const sig = JSON.stringify(d.seats);
       if (force || sig !== last) view.refresh();
@@ -304,7 +283,6 @@ $("#lg").onclick = async () => {
   catch (e) { $("#lmsg").textContent = e.message; $("#lmsg").className = "msg e"; }
 };
 $("#pw").addEventListener("keydown", e => { if (e.key === "Enter") $("#lg").click(); });
-$("#out").onclick = async () => { await api("/api/admin/logout", {}); location.reload(); };
 load();
 setInterval(() => { if (!document.hidden && !$("#app").hidden && $("#sheet").hidden && $("#dsheet").hidden && $("#usheet").hidden && $("#tk").hidden) load(); }, 6000);
 addEventListener("resize", fitBar);
