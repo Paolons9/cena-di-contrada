@@ -33,11 +33,11 @@
 </div>
 
 <div id="app" hidden>
-<header><img src="/scudo.png" alt=""><div><h1>Gestione posti</h1><div class="sub"><b id="who"></b> · Tocca i posti liberi per una vendita, o un posto occupato per vedere chi c'è.</div></div></header>
+<header><img src="/scudo.png" alt=""><div><h1 id="ttl">Gestione posti</h1><div class="sub"><b id="who"></b> · Tocca i posti liberi per una vendita, o un posto occupato per vedere chi c'è.</div></div></header>
 <div class="stats" id="stats"></div>
 <div class="tools">
   <input id="q" type="search" placeholder="Cerca nome, telefono o codice">
-  <a class="g2" href="/api/admin/export.csv">Scarica elenco (Excel)</a>
+  <a class="g2" id="exp" hidden href="/api/admin/export.csv">Scarica elenco (Excel)</a>
   <button class="g2" id="usr" hidden>Venditori</button>
   <button class="g2" id="out">Esci</button>
 </div>
@@ -131,6 +131,12 @@ function renderTop() {
   const all = Object.values(data.seats), cnt = s => all.filter(b => b.status === s).length;
   const paid = all.filter(b => b.status === "paid");
   const sum = f => { const x = paid.filter(f); return `<b>${x.length}</b> · <b>${euro(x.reduce((a, b) => a + (b.cents ?? T(b.ticket).cents), 0))}</b>`; };
+  if (!data.me.master) {
+    const mine = paid.filter(b => !b.other);
+    const ms = f => { const x = mine.filter(f); return `<b>${x.length}</b> · <b>${euro(x.reduce((a, b) => a + b.cents, 0))}</b>`; };
+    $("#stats").innerHTML = `<span><b>${LAYOUT.TOTAL - all.length}</b> posti liberi</span><span>Le tue vendite ${ms(() => true)}</span><span>Contanti ${ms(b => b.method === "contanti")}</span><span>SumUp ${ms(b => b.method === "sumup")}</span>` +
+      (query ? `<span>Trovati <b>${all.filter(matches).length}</b> posti</span>` : "");
+  } else {
   const sellers = [...new Set(paid.map(seller))].sort((a, b) => (a === "Online") - (b === "Online") || a.localeCompare(b));
   $("#stats").innerHTML = `<span><b>${LAYOUT.TOTAL - all.length}</b> liberi</span><span><b>${paid.length}</b> venduti · ${sum(() => true).split(" · ")[1]}</span>` +
     sellers.map(n => `<span>${esc(n)} ${sum(b => seller(b) === n)}</span>`).join("") +
@@ -138,6 +144,7 @@ function renderTop() {
     (cnt("pending") ? `<span><b>${cnt("pending")}</b> in pagamento online</span>` : "") +
     (cnt("reserved") ? `<span><b>${cnt("reserved")}</b> di prova</span>` : "") +
     (query ? `<span>Trovati <b>${all.filter(matches).length}</b> posti</span>` : "");
+  }
   const n = sel.size;
   $("#sum").innerHTML = n ? `<b>${n} ${n === 1 ? "posto" : "posti"} selezionati</b><div class="small muted">${[...sel.keys()].map(seatName).join(", ")}</div>` : `<b>Tocca i posti</b><div class="small muted">Liberi per vendere, occupati per i dettagli.</div>`;
   $("#next").hidden = $("#clr").hidden = !n;
@@ -258,6 +265,7 @@ $("#q").addEventListener("input", e => { query = e.target.value.trim().toLowerCa
 function onMapClick(e) {
   const el = e.target.closest(".seat"); if (!el) return;
   const id = el.dataset.id;
+  if (data.seats[id] && data.seats[id].other) return say(seatLong(id) + " è già venduto.");
   if (data.seats[id]) { focus = id; view.refresh(); renderDetail(); ssay($("#dmsg"), ""); open("#dsheet"); return; }
   if (sel.has(id)) sel.delete(id); else sel.set(id, { ticket: "intero", guest: "" });
   el.classList.toggle("sel", sel.has(id));
@@ -268,7 +276,12 @@ async function load(force) {
   try {
     const d = await api("/api/admin/seats");
     data = d;
-    $("#who").textContent = "Accesso: " + d.me.name; $("#usr").hidden = !d.me.master;
+    $("#who").textContent = "Accesso: " + d.me.name; $("#usr").hidden = $("#exp").hidden = !d.me.master;
+    if (!d.me.master) {
+      document.title = "Vendita biglietti"; $("#ttl").textContent = "Vendita biglietti";
+      $("#q").placeholder = "Cerca tra le tue vendite";
+      document.querySelector(".legend").innerHTML = '<span><i style="background:var(--free);border-color:var(--freeb)"></i>Libero</span><span><i style="background:var(--bk);border-color:var(--bkb)"></i>Venduto</span><span><i style="background:var(--sel);border-color:var(--sel)"></i>Selezionato</span>';
+    }
     if (!$("#all").options[1]) $("#all").insertAdjacentHTML("beforeend", d.tickets.map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join(""));
     for (const id of [...sel.keys()]) if (d.seats[id]) { sel.delete(id); say("Un posto selezionato è stato appena preso online: " + seatName(id), 1); }
     if ($("#app").hidden) {

@@ -431,7 +431,8 @@ app.get("/api/admin/seats", requireAdmin, wrap(async (req, res) => {
     SELECT s.seat_id, s.ticket, s.guest_name, b.code, b.name, b.email, b.phone, b.notes, b.source, b.status, b.created_at, b.pay_method, b.sold_by, b.sold_by_id, s.price_cents
     FROM booking_seats s JOIN bookings b ON b.id = s.booking_id`);
   const seats = {};
-  for (const r of rows) seats[r.seat_id] = { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, cents: r.price_cents, status: r.status, at: r.created_at };
+  const own = r => req.admin.master || r.sold_by_id === req.admin.id;
+  for (const r of rows) seats[r.seat_id] = !own(r) ? { ticket: r.ticket, status: r.status, cents: r.price_cents, other: true } : { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, cents: r.price_cents, status: r.status, at: r.created_at };
   res.set("Cache-Control", "no-store");
   res.json({ seats, me: req.admin, tickets: TICKETS, payments: !!stripe, mail: !!mailer, open: isOpen(), closesAt: CLOSES_AT });
 }));
@@ -497,7 +498,7 @@ app.post("/api/admin/sellers", requireAdmin, requireMaster, wrap(async (req, res
   res.json({ ok: true });
 }));
 
-app.get("/api/admin/export.csv", requireAdmin, wrap(async (req, res) => {
+app.get("/api/admin/export.csv", requireAdmin, requireMaster, wrap(async (req, res) => {
   const { rows } = await pool.query(`
     SELECT s.seat_id, s.ticket, s.guest_name, s.price_cents, b.code, b.name, b.email, b.phone, b.pay_method, b.sold_by, b.status, b.created_at, b.notes
     FROM booking_seats s JOIN bookings b ON b.id = s.booking_id WHERE b.status <> 'pending'`);
@@ -538,6 +539,7 @@ app.get("/api/booking/:code/pdf", wrap(async (req, res) => {
 }));
 
 app.get("/healthz", (req, res) => res.send("ok"));
+app.get(["/vendita", "/tabaccheria"], (req, res) => res.sendFile(path.join(__dirname, "public", "admin.html")));
 app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: "5m" }));
 
 app.use((err, req, res, next) => {
