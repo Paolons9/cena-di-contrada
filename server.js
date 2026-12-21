@@ -325,7 +325,7 @@ app.get("/api/booking/:code", wrap(async (req, res) => {
   const t = await ticketData(b.id);
   res.set("Cache-Control", "no-store");
   res.json({ code: b.code, name: b.name, status: b.status, amountCents: b.amount_cents, event: EVENT_NAME, email: maskEmail(b.email),
-    seats: t.seats, qr: await QRCode.toDataURL(b.code, { margin: 1, width: 400 }), emailSent: !!b.ticket_sent_at });
+    seats: t.seats, qr: await QRCode.toDataURL(b.code, { margin: 1, width: 400, color: { dark: "#1c3f94", light: "#ffffff" } }), emailSent: !!b.ticket_sent_at });
 }));
 
 async function ticketData(bookingId) {
@@ -340,13 +340,13 @@ const escHtml = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":
 
 // Biglietto PDF: una pagina per ogni persona, con QR, tavolo, posto e nome.
 async function ticketPdf(b, seats) {
-  const qr = await QRCode.toBuffer(b.code, { margin: 1, width: 400 });
+  const qr = await QRCode.toBuffer(b.code, { margin: 1, width: 400, color: { dark: "#1c3f94", light: "#ffffff" } });
   const logo = path.join(__dirname, "public", "scudo.png");
   const maps = seats.map(s => mapPng([s.id], 500));
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A5", margin: 24, info: { Title: EVENT_NAME + " - " + b.code } });
     const out = []; doc.on("data", c => out.push(c)); doc.on("end", () => resolve(Buffer.concat(out))); doc.on("error", reject);
-    const W = doc.page.width, red = "#9b1b1e";
+    const W = doc.page.width, red = "#1c3f94";
     seats.forEach((s, i) => {
       if (i) doc.addPage();
       const [t, n] = s.id.split("-");
@@ -354,13 +354,13 @@ async function ticketPdf(b, seats) {
       try { doc.image(logo, 20, 12, { height: 50 }); } catch {}
       doc.fill("#fff").font("Helvetica-Bold").fontSize(18).text(EVENT_NAME, 82, 18, { width: W - 100 });
       doc.font("Helvetica").fontSize(11).text(EVENT_WHEN, 82, 42, { width: W - 100 });
-      doc.fill("#1d1d1b").font("Helvetica-Bold").fontSize(26).text(`Tavolo ${t} · Posto ${n}`, 24, 92, { width: W - 48, align: "center" });
-      doc.font("Helvetica").fontSize(16).text(s.guest || b.name, 24, 126, { width: W - 48, align: "center" });
+      doc.fill(red).font("Helvetica-Bold").fontSize(26).text(`Tavolo ${t} · Posto ${n}`, 24, 92, { width: W - 48, align: "center" });
+      doc.fill(red).font("Helvetica").fontSize(16).text(s.guest || b.name, 24, 126, { width: W - 48, align: "center" });
       doc.fill("#666").fontSize(11).text(s.ticket, 24, 148, { width: W - 48, align: "center" });
       // sinistra: QR e codice; destra: cartina con il posto
       const top = 176, mapW = 190;
       doc.image(qr, 30, top + 20, { width: 160 });
-      doc.fill("#1d1d1b").font("Helvetica-Bold").fontSize(17).text(b.code, 20, top + 188, { width: 180, align: "center", characterSpacing: 2 });
+      doc.fill(red).font("Helvetica-Bold").fontSize(17).text(b.code, 20, top + 188, { width: 180, align: "center", characterSpacing: 2 });
       doc.fill("#666").font("Helvetica").fontSize(9).text(`Biglietto ${i + 1} di ${seats.length}\nintestato a ${b.name}\n\nMostra questo biglietto all'ingresso, dal telefono o stampato.`, 20, top + 214, { width: 180, align: "center" });
       doc.image(maps[i], W - mapW - 22, top, { width: mapW });
     });
@@ -377,8 +377,8 @@ async function sendTicket(bookingId) {
        AND status IN ('paid','reserved') RETURNING id`, [bookingId]);
     if (!lock) return;
     const { b, seats } = await ticketData(bookingId);
-    const qr = await QRCode.toBuffer(b.code, { margin: 1, width: 260 });
-    const rowsHtml = seats.map(s => `<tr><td style="padding:6px 10px;border-bottom:1px solid #eee"><b>Tavolo ${escHtml(s.id.split("-")[0])}</b>, posto ${escHtml(s.id.split("-")[1])}</td><td style="padding:6px 10px;border-bottom:1px solid #eee">${escHtml(s.guest)}</td><td style="padding:6px 10px;border-bottom:1px solid #eee;color:#666">${escHtml(s.ticket)}</td></tr>`).join("");
+    const qr = await QRCode.toBuffer(b.code, { margin: 1, width: 260, color: { dark: "#1c3f94", light: "#ffffff" } });
+    const rowsHtml = seats.map(s => `<tr><td style="padding:6px 10px;border-bottom:1px solid #eee;color:#1c3f94"><b>Tavolo ${escHtml(s.id.split("-")[0])}</b>, posto ${escHtml(s.id.split("-")[1])}</td><td style="padding:6px 10px;border-bottom:1px solid #eee">${escHtml(s.guest)}</td><td style="padding:6px 10px;border-bottom:1px solid #eee;color:#666">${escHtml(s.ticket)}</td></tr>`).join("");
     const paidLine = b.status === "paid" ? `Totale pagato: <b>${(b.amount_cents / 100).toFixed(2).replace(".", ",")} €</b>` : "Prenotazione di prova (non pagata).";
     const pdf = await ticketPdf(b, seats);
     const map = mapPng(seats.map(s => s.id), 600);
@@ -389,13 +389,13 @@ async function sendTicket(bookingId) {
         seats.map(s => `${seatLabel(s.id)} - ${s.guest} (${s.ticket})`).join("\n") +
         `\n\nIn allegato i biglietti in PDF, da mostrare all'ingresso. Biglietto online: ${BASE_URL}/grazie.html?code=${b.code}`,
       html: `<div style="font-family:system-ui,Arial,sans-serif;max-width:560px;margin:auto;color:#1d1d1b">
-        <h2 style="margin:0 0 6px">${escHtml(EVENT_NAME)}</h2>
+        <div style="background:#1c3f94;color:#fff;border-radius:10px;padding:14px 16px;margin-bottom:12px"><b style="font-size:20px">${escHtml(EVENT_NAME)}</b><br><span style="font-size:13px">${escHtml(EVENT_WHEN)}</span></div>
         <p>Ciao ${escHtml(b.name)}, in allegato trovi i biglietti in PDF (uno per persona). All'ingresso basta mostrarli dal telefono o stampati.</p>
         <p style="text-align:center"><img src="cid:qr" width="200" height="200" alt="QR"><br>
-        <span style="font-size:22px;letter-spacing:3px;font-weight:700">${escHtml(b.code)}</span></p>
+        <span style="font-size:22px;letter-spacing:3px;font-weight:700;color:#1c3f94">${escHtml(b.code)}</span></p>
         <table style="width:100%;border-collapse:collapse;font-size:15px">${rowsHtml}</table>
         <p>${paidLine}</p>
-        <h3 style="margin:18px 0 6px">${seats.length > 1 ? "I vostri posti sono qui" : "Il tuo posto è qui"}</h3>
+        <h3 style="margin:18px 0 6px;color:#1c3f94">${seats.length > 1 ? "I vostri posti sono qui" : "Il tuo posto è qui"}</h3>
         <p style="text-align:center;margin:0"><img src="cid:map" width="100%" style="max-width:520px;height:auto;border-radius:8px" alt="Cartina con i posti evidenziati"></p>
         <p style="color:#666;font-size:13px">Biglietto online: <a href="${BASE_URL}/grazie.html?code=${b.code}">${BASE_URL}/grazie.html?code=${b.code}</a></p></div>`,
       attachments: [{ filename: "qr.png", content: qr, cid: "qr" }, { filename: "cartina.png", content: map, cid: "map" }, { filename: `biglietti-${b.code}.pdf`, content: pdf, contentType: "application/pdf" }],
