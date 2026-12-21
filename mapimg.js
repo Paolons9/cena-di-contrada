@@ -40,6 +40,8 @@ function mapSvg(mine, label = "Il tuo posto è qui", colors = null) {
   const bottom = Math.max(H, y) + 10, total = bottom + 70;
   let bubble = "";
   if (callout) {
+    // in cima alla sala il fumetto coprirebbe il palco: lo mettiamo sotto il tavolo
+    if (callout.up && callout.y - 50 < 150) { callout.y += BENCH * 2 + BOARD - 4; callout.up = false; }
     const bw = 190, bh = 34, bx = Math.min(Math.max(callout.x - bw / 2, 8), W - bw - 8), by = callout.up ? callout.y - bh - 16 : callout.y + 16;
     const ay = callout.up ? by + bh : by;
     bubble = `<g><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="17" fill="#1f4e79" stroke="#fff" stroke-width="2"/>

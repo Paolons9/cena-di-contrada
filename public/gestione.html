@@ -115,7 +115,7 @@ const PAGES = {
       for (let i = 1; i <= n; i++) { const b = by(t + "-" + i); if (b) used++; li += b ? `<li><a href="/admin?seat=${t}-${i}">${esc(b.guest || b.name || "occupato")}</a></li>` : `<li class="libero">libero</li>`; }
       return `<div class="card tavolo"><h3><span>Tavolo ${t}</span><span class="muted">${used}/${n}</span></h3><ol>${li}</ol></div>`;
     };
-    const ts = []; for (let t = 1; t <= 30; t++) ts.push(t);
+    const ts = []; for (let t = 1; t <= LAYOUT.TABLES; t++) ts.push(t);
     return `<h2>Tavoli</h2><div class="tavoli">${ts.map(card).join("")}</div>`;
   },
   async statistiche() {
