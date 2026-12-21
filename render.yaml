@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: cena-di-contrada
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: BASE_URL
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: BOOKING_CLOSES_AT
+        value: "2027-08-10T23:59:00+02:00"
+      - key: EVENT_NAME
+        value: "Cena di Contrada 2027"

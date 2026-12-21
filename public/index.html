@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prenota il tuo posto - Cena di Contrada</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="pub">
+<header>
+  <h1 id="title">Cena di Contrada</h1>
+  <div class="sub" id="sub">Scegli i tuoi posti sulla cartina, poi paga online con carta, Apple Pay o Google Pay.</div>
+</header>
+<div class="notice" id="notice" hidden></div>
+<div class="legend"><span><i style="background:var(--free);border-color:var(--freeb)"></i>Libero</span><span><i style="background:var(--bk);border-color:var(--bkb)"></i>Occupato</span><span><i style="background:var(--sel);border-color:var(--sel)"></i>Selezionato</span><span id="free"></span></div>
+<div class="scroll"><div class="top"><div>PALCO / INGRESSO</div></div><div class="map" id="map"></div><div class="stage">Ingresso</div></div>
+
+<div class="bar"><div class="in">
+  <div id="sum"><b>Nessun posto selezionato.</b> Tocca i posti liberi sulla cartina.</div>
+  <div class="chips" id="chips"></div>
+  <div id="form" hidden>
+    <div class="row">
+      <input id="nm" placeholder="Nome e cognome" autocomplete="name" maxlength="120">
+      <input id="em" type="email" placeholder="Email (per la ricevuta)" autocomplete="email" maxlength="160">
+      <input id="ph" type="tel" placeholder="Telefono (facoltativo)" autocomplete="tel" maxlength="40">
+    </div>
+    <div class="row"><span class="tot" id="tot"></span><button class="p" id="go">Paga ora</button><button class="g2" id="clr">Annulla</button></div>
+  </div>
+  <div class="msg" id="msg"></div>
+</div></div>
+
+<script src="/layout.js"></script>
+<script src="/map.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+let cfg = { tickets: [], maxSeats: 10, open: true, payments: true }, taken = new Set(), sel = new Map(), busy = false;
+
+function say(t, e) { $("#msg").textContent = t; $("#msg").className = "msg" + (e ? " e" : ""); fitBar(); }
+const price = id => (cfg.tickets.find(t => t.id === id) || {}).cents || 0;
+
+function render() {
+  drawMap($("#map"), id => (taken.has(id) ? "k" : sel.has(id) ? "sel" : ""));
+  $("#free").textContent = (LAYOUT.TOTAL - taken.size) + " posti liberi su " + LAYOUT.TOTAL;
+  const n = sel.size;
+  $("#form").hidden = !n;
+  $("#sum").innerHTML = n ? `<b>${n} ${n === 1 ? "posto" : "posti"}</b> · scegli il tipo di biglietto per ognuno` : "<b>Nessun posto selezionato.</b> Tocca i posti liberi sulla cartina.";
+  const opts = cfg.tickets.map(t => `<option value="${t.id}">${t.label} ${t.cents ? euro(t.cents) : "gratis"}</option>`).join("");
+  $("#chips").innerHTML = [...sel].map(([id, tk]) =>
+    `<span class="chip">${seatName(id)} <select data-id="${id}">${opts}</select><button data-x="${id}" aria-label="Togli">×</button></span>`).join("");
+  $("#chips").querySelectorAll("select").forEach(s => (s.value = sel.get(s.dataset.id)));
+  const total = [...sel.values()].reduce((a, t) => a + price(t), 0);
+  $("#tot").textContent = "Totale " + euro(total);
+  $("#go").disabled = busy || !cfg.open || !n;
+  fitBar();
+}
+
+$("#map").addEventListener("click", e => {
+  const b = e.target.closest(".seat"); if (!b) return;
+  const id = b.dataset.id;
+  if (taken.has(id)) return say("Questo posto è già occupato.", 1);
+  if (!cfg.open) return say("Le prenotazioni online sono chiuse.", 1);
+  if (sel.has(id)) sel.delete(id);
+  else if (sel.size >= cfg.maxSeats) return say(`Puoi prenotare al massimo ${cfg.maxSeats} posti per ordine.`, 1);
+  else sel.set(id, cfg.tickets[0] ? cfg.tickets[0].id : "intero");
+  say(""); render();
+});
+$("#chips").addEventListener("change", e => { if (e.target.dataset.id) { sel.set(e.target.dataset.id, e.target.value); render(); } });
+$("#chips").addEventListener("click", e => { if (e.target.dataset.x) { sel.delete(e.target.dataset.x); render(); } });
+$("#clr").onclick = () => { sel.clear(); say(""); render(); };
+
+$("#go").onclick = async () => {
+  const name = $("#nm").value.trim(), email = $("#em").value.trim();
+  if (name.length < 3) return say("Inserisci nome e cognome.", 1);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return say("Inserisci un'email valida: ti arriva la ricevuta.", 1);
+  busy = true; render(); say("Blocco i posti e apro il pagamento…");
+  try {
+    const r = await api("/api/checkout", { seats: [...sel].map(([id, ticket]) => ({ id, ticket })), name, email, phone: $("#ph").value.trim() });
+    location.href = r.url;
+  } catch (e) {
+    busy = false;
+    if (e.status === 409 && e.data.taken) { e.data.taken.forEach(id => { sel.delete(id); taken.add(id); }); }
+    say(e.message + (e.data && e.data.taken ? " Posti tolti: " + e.data.taken.map(seatName).join(", ") : ""), 1);
+    render();
+  }
+};
+
+async function load() {
+  try {
+    const d = await api("/api/seats");
+    cfg = d; taken = new Set(d.taken);
+    for (const id of [...sel.keys()]) if (taken.has(id)) { sel.delete(id); say("Uno dei posti scelti è stato appena preso: " + seatName(id), 1); }
+    $("#title").textContent = d.event;
+    const n = $("#notice");
+    if (!d.open) { n.hidden = false; n.textContent = "Le prenotazioni online sono chiuse. Per informazioni rivolgiti alla contrada."; }
+    else if (!d.payments && !d.unpaidAllowed) { n.hidden = false; n.textContent = "I pagamenti online non sono ancora attivi: puoi guardare la cartina, ma non ancora prenotare."; }
+    else if (d.closesAt) { n.hidden = false; n.textContent = "Prenotazioni online aperte fino al " + new Date(d.closesAt).toLocaleString("it-IT", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Rome" }) + "."; }
+    if (!busy) render();
+  } catch (e) { say("Non riesco a caricare i posti, riprovo…", 1); }
+}
+
+(async () => {
+  const q = new URLSearchParams(location.search), code = q.get("annulla");
+  if (code) {
+    history.replaceState(null, "", "/");
+    await api("/api/cancel", { code }).catch(() => {});
+    say("Pagamento annullato: i posti sono stati liberati. Puoi sceglierne altri.");
+  }
+  render(); await load();
+  setInterval(() => { if (!document.hidden) load(); }, 8000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+  addEventListener("resize", fitBar);
+})();
+</script>
+</body></html>

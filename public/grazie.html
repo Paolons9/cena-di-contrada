@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prenotazione - Cena di Contrada</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="box" id="box"><h1>Controllo il pagamento…</h1><p class="muted">Un attimo.</p></div>
+<script src="/layout.js"></script>
+<script src="/map.js"></script>
+<script>
+const box = document.getElementById("box");
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const q = new URLSearchParams(location.search);
+let tries = 0;
+async function check() {
+  try {
+    const sid = q.get("session_id");
+    const b = await api("/api/booking/" + encodeURIComponent(q.get("code") || "") + (sid ? "?session_id=" + encodeURIComponent(sid) : ""));
+    const list = "<ul>" + b.seats.map(s => `<li>Tavolo ${esc(s.id.split("-")[0])} (${esc(LAYOUT.NAMES[s.id.split("-")[0]])}), posto ${esc(s.id.split("-")[1])} · ${esc(s.ticket)}</li>`).join("") + "</ul>";
+    if (b.status === "paid" || b.status === "reserved") {
+      box.innerHTML = `<h1>${b.status === "paid" ? "Prenotazione confermata ✔" : "Posti riservati ✔"}</h1>
+        <p>Grazie <b>${esc(b.name)}</b>! Ecco i tuoi posti per la ${esc(b.event)}:</p>${list}
+        ${b.status === "paid" ? `<p>Totale pagato: <b>${euro(b.amountCents)}</b>. Ti arriva la ricevuta per email.</p>` : `<p>Il pagamento si fa in contrada.</p>`}
+        <p>Codice prenotazione: <b style="font-size:20px;letter-spacing:2px">${esc(b.code)}</b><br><span class="muted">Fai uno screenshot di questa pagina e mostralo all'ingresso.</span></p>
+        <p><a class="g2" href="/">Torna alla cartina</a></p>`;
+    } else if (b.status === "pending" && tries++ < 10) {
+      setTimeout(check, 2000);
+    } else {
+      box.innerHTML = `<h1>Pagamento non ancora confermato</h1><p>Se hai pagato, la conferma può tardare qualche minuto: ricarica la pagina. Codice: <b>${esc(b.code)}</b></p>`;
+    }
+  } catch (e) {
+    box.innerHTML = `<h1>Prenotazione non trovata</h1><p class="muted">${esc(e.message)}</p><p><a class="g2" href="/">Torna alla cartina</a></p>`;
+  }
+}
+check();
+</script>
+</body></html>
