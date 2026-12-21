@@ -17,7 +17,7 @@ async function check() {
   try {
     const sid = q.get("session_id");
     const b = await api("/api/booking/" + encodeURIComponent(q.get("code") || "") + (sid ? "?session_id=" + encodeURIComponent(sid) : ""));
-    const list = "<ul>" + b.seats.map(s => `<li>Tavolo ${esc(s.id.split("-")[0])} (${esc(LAYOUT.NAMES[s.id.split("-")[0]])}), posto ${esc(s.id.split("-")[1])} · ${esc(s.ticket)}</li>`).join("") + "</ul>";
+    const list = "<ul>" + b.seats.map(s => `<li>Tavolo ${esc(s.id.split("-")[0])}, posto ${esc(s.id.split("-")[1])} · ${esc(s.ticket)}</li>`).join("") + "</ul>";
     if (b.status === "paid" || b.status === "reserved") {
       box.innerHTML = `<h1>${b.status === "paid" ? "Prenotazione confermata ✔" : "Posti riservati ✔"}</h1>
         <p>Grazie <b>${esc(b.name)}</b>! Ecco i tuoi posti per la ${esc(b.event)}:</p>${list}
