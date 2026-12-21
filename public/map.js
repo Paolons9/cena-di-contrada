@@ -9,7 +9,7 @@ function mapHTML(state, orient) {
   const L = LAYOUT;
   const seat = id => `<button class="seat ${state(id)}" data-id="${id}" aria-label="Tavolo ${id.replace("-", " posto ")}">${id.split("-")[1]}</button>`;
   const table = t => {
-    const n = L.capacity(t), half = n / 2, mods = n / 8;
+    const n = L.capacity(t), half = n / 2, mods = L.BIG.includes(t) ? 3 : 2;
     let a = "", b = "", board = "";
     for (let i = 1; i <= half; i++) a += seat(t + "-" + i);
     for (let i = half + 1; i <= n; i++) b += seat(t + "-" + i);

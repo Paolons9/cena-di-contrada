@@ -1,6 +1,6 @@
 # Cena di Contrada: prenotazione posti
 
-Webapp per scegliere il posto sulla cartina della sala (30 tavoli, 528 posti) e pagarlo online con Stripe.
+Webapp per scegliere il posto sulla cartina della sala (30 tavoli, 558 posti) e pagarlo online con Stripe.
 Il pannello `/admin` serve per le vendite da cartaceo da tablet.
 
 ## Pagine

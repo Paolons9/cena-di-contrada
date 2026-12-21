@@ -7,7 +7,7 @@ const L = require("./public/layout.js");
 
 const FONT = path.join(__dirname, "fonts", "DejaVuSans-Bold.ttf");
 const scudo = "data:image/png;base64," + fs.readFileSync(path.join(__dirname, "public", "scudo.png")).toString("base64");
-const C = 19, BENCH = 20, BOARD = 14, GAP = 12, W = 600, COLW = 250, LX = 22, RX = W - 22 - COLW;
+const C = 19, BENCH = 20, BOARD = 14, GAP = 12, W = 620, COLW = 258, LX = 22, RX = W - 22 - COLW;
 const ROW = BENCH * 2 + BOARD + GAP;
 
 function mapSvg(mine, label = "Il tuo posto è qui", colors = null) {
