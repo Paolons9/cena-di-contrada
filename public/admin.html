@@ -3,7 +3,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>Admin - Cena di Contrada</title>
+<link rel="icon" href="/scudo.png">
 <link rel="stylesheet" href="/style.css">
+<style>
+  .tools{max-width:1100px;margin:0 auto;padding:0 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .tools input{max-width:320px}
+  .stats{max-width:1100px;margin:4px auto 0;padding:0 16px}
+  .det b.big{font-size:16px}
+  .det .row input{flex:1 1 200px}
+</style>
 </head>
 <body>
 <div class="box" id="login" hidden>
@@ -13,152 +21,184 @@
 </div>
 
 <div id="app" hidden>
-<header>
-  <h1>Gestione posti</h1>
-  <div class="stats" id="stats"></div>
-  <div class="row">
-    <input id="q" placeholder="Cerca per nome, telefono o codice" style="max-width:340px">
-    <a class="g2" href="/api/admin/export.csv">Scarica elenco (Excel)</a>
-    <button class="g2" id="out">Esci</button>
-  </div>
-</header>
-<div class="legend"><span><i style="background:var(--free);border-color:var(--freeb)"></i>Libero</span><span><i style="background:var(--bk);border-color:var(--bkb)"></i>Pagato</span><span><i style="background:var(--res);border-color:var(--resb)"></i>Da pagare</span><span><i style="background:var(--pend);border-color:var(--pendb)"></i>Online, pagamento in corso</span><span><i style="background:var(--sel);border-color:var(--sel)"></i>Selezionato</span></div>
+<header><img src="/scudo.png" alt=""><div><h1>Gestione posti</h1><div class="sub">Tocca i posti liberi per una vendita, o un posto occupato per vedere chi c'è.</div></div></header>
+<div class="stats" id="stats"></div>
+<div class="tools">
+  <input id="q" type="search" placeholder="Cerca nome, telefono o codice">
+  <a class="g2" href="/api/admin/export.csv">Scarica elenco (Excel)</a>
+  <button class="g2" id="out">Esci</button>
+</div>
+<div class="legend"><span><i style="background:var(--free);border-color:var(--freeb)"></i>Libero</span><span><i style="background:var(--bk);border-color:var(--bkb)"></i>Pagato</span><span><i style="background:var(--res);border-color:var(--resb)"></i>Da pagare</span><span><i style="background:var(--pend);border-color:var(--pendb)"></i>Pagamento online in corso</span><span><i style="background:var(--sel);border-color:var(--sel)"></i>Selezionato</span></div>
 <div class="scroll"><div class="map" id="map"></div></div>
 
 <div class="bar"><div class="in">
-  <div id="detail" hidden></div>
-  <div id="new">
-    <div id="sum"><b>Tocca i posti liberi</b> per una nuova prenotazione, o un posto occupato per vedere chi l'ha preso.</div>
-    <div class="chips" id="chips"></div>
-    <div id="form" hidden>
-      <div class="row">
-        <input id="nm" placeholder="Nome e cognome" maxlength="120">
-        <input id="ph" placeholder="Telefono (facoltativo)" maxlength="40">
-        <input id="nt" placeholder="Note (allergie, gruppo…)" maxlength="300">
-      </div>
-      <div class="row">
-        <select id="src" style="flex:none"><option value="cartaceo">Da cartaceo</option><option value="online">Online</option></select>
-        <select id="all" style="flex:none"><option value="">Tipo per tutti…</option></select>
-        <label class="ck"><input type="checkbox" id="paid" checked> Già pagato</label>
-        <span class="tot" id="tot"></span>
-      </div>
-      <div class="row"><button class="p" id="go">Salva prenotazione</button><button class="g2" id="clr">Annulla selezione</button></div>
-    </div>
+  <div class="barrow">
+    <div class="grow" id="sum"></div>
+    <button class="g2" id="clr" hidden>Annulla</button>
+    <button class="p" id="next" hidden>Continua</button>
   </div>
-  <div class="msg" id="msg"></div>
+  <div class="msg" id="msg" hidden></div>
 </div></div>
-</div>
+
+<!-- Nuova vendita -->
+<div class="sheet" id="sheet" hidden><div class="pane" role="dialog" aria-modal="true">
+  <div class="top"><h2>Nuova vendita</h2><button class="close" data-close aria-label="Chiudi">×</button></div>
+  <div class="row"><select id="all" style="flex:none;width:auto"><option value="">Tipo per tutti…</option></select></div>
+  <div id="guests"></div>
+  <label class="f" for="nm">Chi compra</label>
+  <input id="nm" maxlength="120" placeholder="Nome e cognome">
+  <div class="row">
+    <input id="em" type="email" inputmode="email" maxlength="160" placeholder="Email (facoltativa: manda il biglietto)">
+    <input id="ph" type="tel" inputmode="tel" maxlength="40" placeholder="Telefono">
+  </div>
+  <div class="row"><input id="nt" maxlength="300" placeholder="Note (allergie, gruppo…)"></div>
+  <div class="row">
+    <select id="src" style="flex:none;width:auto"><option value="cartaceo">Da cartaceo</option><option value="online">Online</option></select>
+    <label class="ck"><input type="checkbox" id="paid" checked> Già pagato</label>
+  </div>
+  <div class="msg" id="smsg"></div>
+  <div class="paybox"><span class="tot" id="tot"></span><button class="p" id="go">Salva</button></div>
+</div></div>
+
+<!-- Dettaglio posto occupato -->
+<div class="sheet" id="dsheet" hidden><div class="pane det" role="dialog" aria-modal="true">
+  <div class="top"><h2 id="dt"></h2><button class="close" data-close aria-label="Chiudi">×</button></div>
+  <div id="dbody"></div>
+  <div class="msg" id="dmsg"></div>
+</div></div>
 
 <script src="/layout.js"></script>
 <script src="/map.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-let data = { seats: {}, tickets: [] }, sel = new Map(), focus = null, query = "";
+let data = { seats: {}, tickets: [] }, sel = new Map(), focus = null, query = "", view = null, last = "";
 const T = id => data.tickets.find(t => t.id === id) || { label: id, cents: 0 };
-const STATUS = { paid: "Pagato", reserved: "Da pagare", pending: "Online, pagamento in corso", cancelled: "Annullata" };
+const STATUS = { paid: "Pagato", reserved: "Da pagare", pending: "Pagamento online in corso", cancelled: "Annullata" };
 
-function say(t, e) { $("#msg").textContent = t; $("#msg").className = "msg" + (e ? " e" : ""); fitBar(); }
+function say(t, e) { const m = $("#msg"); m.hidden = !t; m.textContent = t; m.className = "msg" + (e ? " e" : ""); fitBar(); }
+function ssay(el, t, e) { el.textContent = t; el.className = "msg" + (e ? " e" : ""); }
+const matches = b => query && [b.name, b.guest, b.phone, b.email, b.code].some(v => v && v.toLowerCase().includes(query));
 
-function matches(b) {
-  if (!query) return false;
-  return [b.name, b.phone, b.email, b.code].some(v => v && v.toLowerCase().includes(query));
+function seatState(id) {
+  const b = data.seats[id]; let c = "";
+  if (b) c = b.status === "paid" ? "k" : b.status === "reserved" ? "r" : "p";
+  else if (sel.has(id)) c = "sel";
+  if (b && matches(b)) c += " hl";
+  if (id === focus) c += " foc";
+  return c;
 }
 
-function render() {
-  const S = data.seats;
-  drawMap($("#map"), id => {
-    const b = S[id]; let c = "";
-    if (b) c = b.status === "paid" ? "k" : b.status === "reserved" ? "r" : "p";
-    else if (sel.has(id)) c = "sel";
-    if (b && matches(b)) c += " hl";
-    if (id === focus) c += " foc";
-    return c;
-  });
-  // Statistiche
-  const all = Object.values(S), cnt = s => all.filter(b => b.status === s).length;
+function renderTop() {
+  const all = Object.values(data.seats), cnt = s => all.filter(b => b.status === s).length;
   const inc = all.filter(b => b.status === "paid").reduce((a, b) => a + T(b.ticket).cents, 0);
   const daInc = all.filter(b => b.status === "reserved").reduce((a, b) => a + T(b.ticket).cents, 0);
   const online = all.filter(b => b.source === "online").length;
   $("#stats").innerHTML = `<span><b>${LAYOUT.TOTAL - all.length}</b> liberi</span><span><b>${cnt("paid")}</b> pagati</span><span><b>${cnt("reserved")}</b> da pagare</span><span><b>${cnt("pending")}</b> in pagamento</span><span><b>${online}</b> online · <b>${all.length - online}</b> cartaceo</span><span>Incassato <b>${euro(inc)}</b> · da incassare <b>${euro(daInc)}</b></span>` +
     (query ? `<span>Trovati <b>${all.filter(matches).length}</b> posti</span>` : "");
-  // Dettaglio posto occupato
-  const b = focus && S[focus];
-  $("#detail").hidden = !b; $("#new").hidden = !!b;
-  if (b) {
-    const same = Object.entries(S).filter(([, x]) => x.code === b.code).map(([id]) => id);
-    $("#detail").innerHTML = `<div><b>${seatName(focus)}</b> · ${esc(T(b.ticket).label)} · <b>${esc(STATUS[b.status])}</b> · ${esc(b.source)}</div>
-      <div><b>${esc(b.name)}</b>${b.phone ? " · " + esc(b.phone) : ""}${b.email ? " · " + esc(b.email) : ""}</div>
-      ${b.notes ? `<div class="muted">Note: ${esc(b.notes)}</div>` : ""}
-      <div class="muted">Codice ${esc(b.code)} · ${same.length} posti: ${same.map(seatName).join(", ")} · ${new Date(b.at).toLocaleString("it-IT")}</div>
-      <div class="row">
-        ${b.status === "reserved" ? `<button class="p" data-act="pay">Segna pagata</button>` : ""}
-        ${b.status === "paid" && b.source === "cartaceo" ? `<button class="g2" data-act="unpay">Segna da pagare</button>` : ""}
-        <button class="g2 danger" data-act="rel">Libera questo posto</button>
-        <button class="g2" data-act="close">Chiudi</button>
-      </div>`;
-  } else {
-    const n = sel.size;
-    $("#form").hidden = !n;
-    $("#sum").innerHTML = n ? `<b>${n} ${n === 1 ? "posto" : "posti"} selezionati</b>` : "<b>Tocca i posti liberi</b> per una nuova prenotazione, o un posto occupato per vedere chi l'ha preso.";
-    const opts = data.tickets.map(t => `<option value="${t.id}">${esc(t.label)} ${t.cents ? euro(t.cents) : "gratis"}</option>`).join("");
-    $("#chips").innerHTML = [...sel].map(([id]) => `<span class="chip">${seatName(id)} <select data-id="${id}">${opts}</select><button data-x="${id}" aria-label="Togli">×</button></span>`).join("");
-    $("#chips").querySelectorAll("select").forEach(s => (s.value = sel.get(s.dataset.id)));
-    $("#tot").textContent = "Totale " + euro([...sel.values()].reduce((a, t) => a + T(t).cents, 0));
-  }
+  const n = sel.size;
+  $("#sum").innerHTML = n ? `<b>${n} ${n === 1 ? "posto" : "posti"} selezionati</b><div class="small muted">${[...sel.keys()].map(seatName).join(", ")}</div>` : `<b>Tocca i posti</b><div class="small muted">Liberi per vendere, occupati per i dettagli.</div>`;
+  $("#next").hidden = $("#clr").hidden = !n;
   fitBar();
 }
 
-$("#map").addEventListener("click", e => {
-  const el = e.target.closest(".seat"); if (!el) return;
-  const id = el.dataset.id;
-  if (data.seats[id]) { focus = focus === id ? null : id; }
-  else { focus = null; sel.has(id) ? sel.delete(id) : sel.set(id, $("#all").value || "intero"); }
-  say(""); render();
-});
-$("#chips").addEventListener("change", e => { if (e.target.dataset.id) { sel.set(e.target.dataset.id, e.target.value); render(); } });
-$("#chips").addEventListener("click", e => { if (e.target.dataset.x) { sel.delete(e.target.dataset.x); render(); } });
-$("#all").addEventListener("change", e => { if (e.target.value) { for (const k of sel.keys()) sel.set(k, e.target.value); render(); } });
-$("#clr").onclick = () => { sel.clear(); say(""); render(); };
-$("#q").addEventListener("input", e => { query = e.target.value.trim().toLowerCase(); render(); });
+// ---- Nuova vendita ----
+function renderSheet() {
+  const opts = data.tickets.map(t => `<option value="${t.id}">${esc(t.label)} · ${t.cents ? euro(t.cents) : "gratis"}</option>`).join("");
+  $("#guests").innerHTML = [...sel].map(([id, s]) => `<div class="guest"><div class="gh"><span>${seatLong(id)}</span><button type="button" data-x="${id}">Togli</button></div>
+    <div class="gr"><input data-g="${id}" placeholder="Nome di chi siede qui (facoltativo)" value="${esc(s.guest)}" maxlength="80"><select data-t="${id}">${opts}</select></div></div>`).join("");
+  $("#guests").querySelectorAll("select").forEach(x => (x.value = sel.get(x.dataset.t).ticket));
+  $("#tot").textContent = "Totale " + euro([...sel.values()].reduce((a, s) => a + T(s.ticket).cents, 0));
+}
+function open(id) { $(id).hidden = false; document.body.style.overflow = "hidden"; }
+function closeAll() { $("#sheet").hidden = $("#dsheet").hidden = true; document.body.style.overflow = ""; focus = null; view.refresh(); renderTop(); }
+document.querySelectorAll("[data-close]").forEach(b => (b.onclick = closeAll));
+document.querySelectorAll(".sheet").forEach(s => s.addEventListener("click", e => { if (e.target === s) closeAll(); }));
+$("#next").onclick = () => { renderSheet(); ssay($("#smsg"), ""); open("#sheet"); };
+$("#clr").onclick = () => { sel.clear(); view.refresh(); renderTop(); };
+$("#guests").addEventListener("input", e => { const id = e.target.dataset.g; if (id) sel.get(id).guest = e.target.value; });
+$("#guests").addEventListener("change", e => { const id = e.target.dataset.t; if (id) { sel.get(id).ticket = e.target.value; renderSheet(); } });
+$("#guests").addEventListener("click", e => { const id = e.target.dataset.x; if (!id) return; sel.delete(id); if (!sel.size) return closeAll(); renderSheet(); });
+$("#all").addEventListener("change", e => { if (e.target.value) { for (const s of sel.values()) s.ticket = e.target.value; renderSheet(); e.target.value = ""; } });
 
 $("#go").onclick = async () => {
   const name = $("#nm").value.trim();
-  if (!name) return say("Inserisci il nome.", 1);
+  if (!name) return ssay($("#smsg"), "Scrivi il nome di chi compra.", 1);
   $("#go").disabled = true;
   try {
-    await api("/api/admin/book", { seats: [...sel].map(([id, ticket]) => ({ id, ticket })), name, phone: $("#ph").value, notes: $("#nt").value, source: $("#src").value, paid: $("#paid").checked });
-    say(`Salvata: ${sel.size} posti a nome di ${name}.`);
-    sel.clear(); $("#nm").value = $("#ph").value = $("#nt").value = "";
-  } catch (e) { say(e.message, 1); }
+    await api("/api/admin/book", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim() })), name, email: $("#em").value, phone: $("#ph").value, notes: $("#nt").value, source: $("#src").value, paid: $("#paid").checked });
+    say(`Salvata: ${sel.size} posti a nome di ${name}.` + ($("#em").value.trim() && data.mail ? " Biglietto inviato per email." : ""));
+    sel.clear(); ["#nm", "#em", "#ph", "#nt"].forEach(s => ($(s).value = ""));
+    closeAll();
+  } catch (e) { ssay($("#smsg"), e.message, 1); }
   $("#go").disabled = false;
-  await load();
+  await load(true);
 };
 
-$("#detail").addEventListener("click", async e => {
+// ---- Dettaglio posto ----
+function renderDetail() {
+  const b = data.seats[focus]; if (!b) return closeAll();
+  const same = Object.entries(data.seats).filter(([, x]) => x.code === b.code).map(([id]) => id);
+  $("#dt").textContent = seatLong(focus);
+  $("#dbody").innerHTML = `
+    <div><b class="big">${esc(b.guest || b.name)}</b> · ${esc(T(b.ticket).label)}</div>
+    <div class="muted small">${esc(STATUS[b.status])} · ${esc(b.source)} · codice ${esc(b.code)}</div>
+    <label class="f">Nome di chi siede qui</label>
+    <div class="row"><input id="gname" value="${esc(b.guest || "")}" maxlength="80" placeholder="Nome sul posto"><button class="g2" data-act="guest">Salva nome</button></div>
+    <label class="f">Prenotazione</label>
+    <div>${esc(b.name)}${b.phone ? " · " + esc(b.phone) : ""}${b.email ? " · " + esc(b.email) : ""}</div>
+    ${b.notes ? `<div class="muted small">Note: ${esc(b.notes)}</div>` : ""}
+    <div class="muted small">${same.length} posti: ${same.map(seatName).join(", ")} · ${new Date(b.at).toLocaleString("it-IT")}</div>
+    <div class="row">
+      ${b.status === "reserved" ? `<button class="p" data-act="pay">Segna pagata</button>` : ""}
+      ${b.status === "paid" && b.source === "cartaceo" ? `<button class="g2" data-act="unpay">Segna da pagare</button>` : ""}
+      ${b.email && data.mail ? `<button class="g2" data-act="mail">Rimanda biglietto</button>` : ""}
+      <button class="g2 danger" data-act="rel">Libera questo posto</button>
+    </div>`;
+}
+$("#dbody").addEventListener("click", async e => {
   const act = e.target.dataset.act; if (!act) return;
-  const b = data.seats[focus];
+  const b = data.seats[focus], m = $("#dmsg");
   try {
-    if (act === "close") { focus = null; return render(); }
+    if (act === "guest") { await api("/api/admin/guest", { seat: focus, guest: $("#gname").value }); ssay(m, "Nome salvato."); }
     if (act === "rel") {
-      const warn = b.status === "paid" && b.source === "online" ? "\nAttenzione: è stato pagato online. Il rimborso va fatto a parte dal pannello Stripe." : "";
-      if (!confirm(`Liberare ${seatName(focus)} di ${b.name}?${warn}`)) return;
-      await api("/api/admin/release", { seat: focus }); focus = null; say("Posto liberato.");
+      const warn = b.status === "paid" && b.source === "online" ? "\nÈ stato pagato online: il rimborso va fatto a parte da Stripe." : "";
+      if (!confirm(`Liberare ${seatLong(focus)} (${b.guest || b.name})?${warn}`)) return;
+      await api("/api/admin/release", { seat: focus }); say("Posto liberato."); closeAll(); return load(true);
     }
-    if (act === "pay" || act === "unpay") { await api("/api/admin/paid", { code: b.code, paid: act === "pay" }); say(act === "pay" ? "Segnata come pagata." : "Segnata da pagare."); }
-  } catch (err) { say(err.message, 1); }
-  await load();
+    if (act === "pay" || act === "unpay") { await api("/api/admin/paid", { code: b.code, paid: act === "pay" }); ssay(m, act === "pay" ? "Segnata come pagata." : "Segnata da pagare."); }
+    if (act === "mail") { await api("/api/admin/resend", { code: b.code }); ssay(m, "Biglietto rimandato a " + b.email + "."); }
+  } catch (err) { return ssay(m, err.message, 1); }
+  await load(true); renderDetail();
 });
 
-async function load() {
+$("#q").addEventListener("input", e => { query = e.target.value.trim().toLowerCase(); view.refresh(); renderTop(); });
+
+function onMapClick(e) {
+  const el = e.target.closest(".seat"); if (!el) return;
+  const id = el.dataset.id;
+  if (data.seats[id]) { focus = id; view.refresh(); renderDetail(); ssay($("#dmsg"), ""); open("#dsheet"); return; }
+  if (sel.has(id)) sel.delete(id); else sel.set(id, { ticket: "intero", guest: "" });
+  el.classList.toggle("sel", sel.has(id));
+  say(""); renderTop();
+}
+
+async function load(force) {
   try {
     const d = await api("/api/admin/seats");
     data = d;
     if (!$("#all").options[1]) $("#all").insertAdjacentHTML("beforeend", d.tickets.map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join(""));
     for (const id of [...sel.keys()]) if (d.seats[id]) { sel.delete(id); say("Un posto selezionato è stato appena preso online: " + seatName(id), 1); }
-    if (focus && !d.seats[focus]) focus = null;
-    $("#login").hidden = true; $("#app").hidden = false;
-    render();
+    if ($("#app").hidden) {
+      $("#login").hidden = true; $("#app").hidden = false;
+      view = MapView($("#map"), seatState);
+      $("#map").addEventListener("click", onMapClick);
+    } else {
+      const sig = JSON.stringify(d.seats);
+      if (force || sig !== last) view.refresh();
+      last = sig;
+    }
+    renderTop();
   } catch (e) {
     if (e.status === 401) { $("#app").hidden = true; $("#login").hidden = false; $("#pw").focus(); }
     else say(e.message, 1);
@@ -171,7 +211,7 @@ $("#lg").onclick = async () => {
 $("#pw").addEventListener("keydown", e => { if (e.key === "Enter") $("#lg").click(); });
 $("#out").onclick = async () => { await api("/api/admin/logout", {}); location.reload(); };
 load();
-setInterval(() => { if (!document.hidden && !$("#app").hidden) load(); }, 6000);
+setInterval(() => { if (!document.hidden && !$("#app").hidden && $("#sheet").hidden && $("#dsheet").hidden) load(); }, 6000);
 addEventListener("resize", fitBar);
 </script>
 </body></html>

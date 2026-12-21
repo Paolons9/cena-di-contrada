@@ -1,98 +1,147 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f4ef">
 <title>Prenota il tuo posto - Cena di Contrada</title>
+<link rel="icon" href="/scudo.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="pub">
 <header>
-  <h1 id="title">Cena di Contrada</h1>
-  <div class="sub" id="sub">Scegli i tuoi posti sulla cartina, poi paga online con carta, Apple Pay o Google Pay. Bambini 6-10 anni: ridotto 15 €; 0-5 anni: gratis.</div>
+  <img src="/scudo.png" alt="">
+  <div>
+    <h1 id="title">Cena di Contrada</h1>
+    <div class="sub">Tocca i posti liberi sulla cartina, poi scrivi i nomi e paga. Ridotto 6-10 anni 15 €, 0-5 anni gratis.</div>
+  </div>
 </header>
 <div class="notice" id="notice" hidden></div>
-<div class="legend"><span><i style="background:var(--free);border-color:var(--freeb)"></i>Libero</span><span><i style="background:var(--bk);border-color:var(--bkb)"></i>Occupato</span><span><i style="background:var(--sel);border-color:var(--sel)"></i>Selezionato</span><span id="free"></span></div>
+<div class="legend"><span><i style="background:var(--free);border-color:var(--freeb)"></i>Libero</span><span><i style="background:var(--bk);border-color:var(--bkb)"></i>Occupato</span><span><i style="background:var(--sel);border-color:var(--sel)"></i>Scelto da te</span><span id="free"></span></div>
 <div class="scroll"><div class="map" id="map"></div></div>
 
 <div class="bar"><div class="in">
-  <div id="sum"><b>Nessun posto selezionato.</b> Tocca i posti liberi sulla cartina.</div>
-  <div class="chips" id="chips"></div>
-  <div id="form" hidden>
-    <div class="row">
-      <input id="nm" placeholder="Nome e cognome" autocomplete="name" maxlength="120">
-      <input id="em" type="email" placeholder="Email (per la ricevuta)" autocomplete="email" maxlength="160">
-      <input id="ph" type="tel" placeholder="Telefono (facoltativo)" autocomplete="tel" maxlength="40">
-    </div>
-    <div class="row"><span class="tot" id="tot"></span><button class="p" id="go">Paga ora</button><button class="g2" id="clr">Annulla</button></div>
+  <div class="barrow">
+    <div class="grow" id="sum"><b>Scegli i posti</b><div class="small muted">Tocca i quadratini verdi. Usa − e + per lo zoom.</div></div>
+    <button class="p" id="next" hidden>Continua</button>
   </div>
-  <div class="msg" id="msg"></div>
+  <div class="msg" id="msg" hidden></div>
+</div></div>
+
+<div class="sheet" id="sheet" hidden><div class="pane" role="dialog" aria-modal="true" aria-labelledby="sh-t">
+  <div class="top"><h2 id="sh-t">I tuoi biglietti</h2><button class="close" id="back" aria-label="Chiudi">×</button></div>
+  <div class="small muted">Scrivi il nome di chi siede in ogni posto e scegli il tipo di biglietto.</div>
+  <div id="guests"></div>
+  <label class="f" for="nm">Il tuo nome e cognome</label>
+  <input id="nm" autocomplete="name" maxlength="120" placeholder="Chi prenota">
+  <label class="f" for="em">Email (obbligatoria: ti mandiamo qui i biglietti)</label>
+  <input id="em" type="email" inputmode="email" autocomplete="email" maxlength="160" placeholder="nome@esempio.it">
+  <label class="f" for="ph">Telefono (facoltativo)</label>
+  <input id="ph" type="tel" inputmode="tel" autocomplete="tel" maxlength="40">
+  <div class="msg" id="smsg"></div>
+  <div class="paybox"><span class="tot" id="tot"></span><button class="p" id="go">Paga</button></div>
 </div></div>
 
 <script src="/layout.js"></script>
 <script src="/map.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-let cfg = { tickets: [], maxSeats: 10, open: true, payments: true }, taken = new Set(), sel = new Map(), busy = false;
-
-function say(t, e) { $("#msg").textContent = t; $("#msg").className = "msg" + (e ? " e" : ""); fitBar(); }
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let cfg = { tickets: [], maxSeats: 10, open: true, payments: true }, taken = new Set(), busy = false;
+// posto -> { ticket, guest }
+const sel = new Map();
 const price = id => (cfg.tickets.find(t => t.id === id) || {}).cents || 0;
+const total = () => [...sel.values()].reduce((a, s) => a + price(s.ticket), 0);
+const canBuy = () => cfg.open && (cfg.payments || cfg.unpaidAllowed);
 
-function render() {
-  drawMap($("#map"), id => (taken.has(id) ? "k" : sel.has(id) ? "sel" : ""));
-  $("#free").textContent = (LAYOUT.TOTAL - taken.size) + " posti liberi su " + LAYOUT.TOTAL;
+function say(t, e) { const m = $("#msg"); m.hidden = !t; m.textContent = t; m.className = "msg" + (e ? " e" : ""); fitBar(); }
+function ssay(t, e) { const m = $("#smsg"); m.textContent = t; m.className = "msg" + (e ? " e" : ""); }
+
+const view = MapView($("#map"), id => (taken.has(id) ? "k" : sel.has(id) ? "sel" : ""));
+
+function renderBar() {
   const n = sel.size;
-  $("#form").hidden = !n;
-  $("#sum").innerHTML = n ? `<b>${n} ${n === 1 ? "posto" : "posti"}</b> · scegli il tipo di biglietto per ognuno` : "<b>Nessun posto selezionato.</b> Tocca i posti liberi sulla cartina.";
-  const opts = cfg.tickets.map(t => `<option value="${t.id}">${t.label} ${t.cents ? euro(t.cents) : "gratis"}</option>`).join("");
-  $("#chips").innerHTML = [...sel].map(([id, tk]) =>
-    `<span class="chip">${seatName(id)} <select data-id="${id}">${opts}</select><button data-x="${id}" aria-label="Togli">×</button></span>`).join("");
-  $("#chips").querySelectorAll("select").forEach(s => (s.value = sel.get(s.dataset.id)));
-  const total = [...sel.values()].reduce((a, t) => a + price(t), 0);
-  $("#tot").textContent = "Totale " + euro(total);
-  $("#go").disabled = busy || !cfg.open || !n;
+  $("#free").textContent = (LAYOUT.TOTAL - taken.size) + " liberi su " + LAYOUT.TOTAL;
+  $("#next").hidden = !n;
+  $("#sum").innerHTML = n
+    ? `<b>${n} ${n === 1 ? "posto" : "posti"} · ${euro(total())}</b><div class="small muted">${[...sel.keys()].map(seatName).join(", ")}</div>`
+    : `<b>Scegli i posti</b><div class="small muted">Tocca i quadratini verdi. Usa − e + o due dita per lo zoom.</div>`;
   fitBar();
+}
+
+function renderSheet() {
+  const opts = cfg.tickets.map(t => `<option value="${t.id}">${esc(t.label)} · ${t.cents ? euro(t.cents) : "gratis"}</option>`).join("");
+  $("#guests").innerHTML = [...sel].map(([id, s], i) => `
+    <div class="guest">
+      <div class="gh"><span>${seatLong(id)}</span><button type="button" data-x="${id}">Togli</button></div>
+      <div class="gr">
+        <input data-g="${id}" placeholder="Nome e cognome di chi siede qui" value="${esc(s.guest)}" maxlength="80" autocomplete="${i === 0 ? "name" : "off"}">
+        <select data-t="${id}">${opts}</select>
+      </div>
+    </div>`).join("");
+  $("#guests").querySelectorAll("select").forEach(x => (x.value = sel.get(x.dataset.t).ticket));
+  $("#tot").textContent = euro(total());
+  $("#go").textContent = cfg.payments ? "Paga " + euro(total()) : "Prenota";
 }
 
 $("#map").addEventListener("click", e => {
   const b = e.target.closest(".seat"); if (!b) return;
   const id = b.dataset.id;
   if (taken.has(id)) return say("Questo posto è già occupato.", 1);
-  if (!cfg.open) return say("Le prenotazioni online sono chiuse.", 1);
+  if (!canBuy()) return say(cfg.open ? "Le prenotazioni online non sono ancora attive." : "Le prenotazioni online sono chiuse.", 1);
   if (sel.has(id)) sel.delete(id);
   else if (sel.size >= cfg.maxSeats) return say(`Puoi prenotare al massimo ${cfg.maxSeats} posti per ordine.`, 1);
-  else sel.set(id, cfg.tickets[0] ? cfg.tickets[0].id : "intero");
-  say(""); render();
+  else sel.set(id, { ticket: cfg.tickets[0] ? cfg.tickets[0].id : "intero", guest: "" });
+  b.classList.toggle("sel", sel.has(id));
+  say(""); renderBar();
 });
-$("#chips").addEventListener("change", e => { if (e.target.dataset.id) { sel.set(e.target.dataset.id, e.target.value); render(); } });
-$("#chips").addEventListener("click", e => { if (e.target.dataset.x) { sel.delete(e.target.dataset.x); render(); } });
-$("#clr").onclick = () => { sel.clear(); say(""); render(); };
+
+$("#next").onclick = () => { renderSheet(); $("#sheet").hidden = false; document.body.style.overflow = "hidden"; ssay(""); setTimeout(() => { const f = $("#guests input"); if (f && !f.value) f.focus(); }, 50); };
+function closeSheet() { $("#sheet").hidden = true; document.body.style.overflow = ""; view.refresh(); renderBar(); }
+$("#back").onclick = closeSheet;
+$("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
+$("#guests").addEventListener("input", e => { const id = e.target.dataset.g; if (id) sel.get(id).guest = e.target.value; });
+$("#guests").addEventListener("change", e => { const id = e.target.dataset.t; if (id) { sel.get(id).ticket = e.target.value; $("#tot").textContent = euro(total()); $("#go").textContent = cfg.payments ? "Paga " + euro(total()) : "Prenota"; } });
+$("#guests").addEventListener("click", e => {
+  const id = e.target.dataset.x; if (!id) return;
+  sel.delete(id);
+  if (!sel.size) return closeSheet();
+  renderSheet();
+});
+// Il primo nome diventa anche il nome di chi prenota, se vuoto
+$("#guests").addEventListener("blur", e => { if (e.target.dataset.g && !$("#nm").value && e.target === $("#guests input")) $("#nm").value = e.target.value; }, true);
 
 $("#go").onclick = async () => {
+  for (const [id, s] of sel) if (s.guest.trim().length < 2) { ssay(`Scrivi il nome per ${seatLong(id)}.`, 1); $(`[data-g="${id}"]`).focus(); return; }
   const name = $("#nm").value.trim(), email = $("#em").value.trim();
-  if (name.length < 3) return say("Inserisci nome e cognome.", 1);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return say("Inserisci un'email valida: ti arriva la ricevuta.", 1);
-  busy = true; render(); say("Blocco i posti e apro il pagamento…");
+  if (name.length < 3) { ssay("Scrivi il tuo nome e cognome.", 1); return $("#nm").focus(); }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { ssay("Serve un'email valida: ti mandiamo lì i biglietti.", 1); return $("#em").focus(); }
+  if (!total()) { ssay("Serve almeno un biglietto a pagamento per ordine.", 1); return; }
+  busy = true; $("#go").disabled = true; ssay(cfg.payments ? "Blocco i posti e apro il pagamento…" : "Prenoto…");
   try {
-    const r = await api("/api/checkout", { seats: [...sel].map(([id, ticket]) => ({ id, ticket })), name, email, phone: $("#ph").value.trim() });
+    const r = await api("/api/checkout", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim() })), name, email, phone: $("#ph").value.trim() });
     location.href = r.url;
   } catch (e) {
-    busy = false;
-    if (e.status === 409 && e.data.taken) { e.data.taken.forEach(id => { sel.delete(id); taken.add(id); }); }
-    say(e.message + (e.data && e.data.taken ? " Posti tolti: " + e.data.taken.map(seatName).join(", ") : ""), 1);
-    render();
+    busy = false; $("#go").disabled = false;
+    if (e.status === 409 && e.data.taken) {
+      e.data.taken.forEach(id => { sel.delete(id); taken.add(id); });
+      ssay("Qualcuno ha appena preso: " + e.data.taken.map(seatName).join(", ") + ". Li ho tolti, scegline altri.", 1);
+      if (!sel.size) closeSheet(); else renderSheet();
+    } else ssay(e.message, 1);
   }
 };
 
 async function load() {
   try {
     const d = await api("/api/seats");
-    cfg = d; taken = new Set(d.taken);
+    cfg = d;
+    const before = [...taken].join(); taken = new Set(d.taken);
     for (const id of [...sel.keys()]) if (taken.has(id)) { sel.delete(id); say("Uno dei posti scelti è stato appena preso: " + seatName(id), 1); }
     $("#title").textContent = d.event;
     const n = $("#notice");
     if (!d.open) { n.hidden = false; n.textContent = "Le prenotazioni online sono chiuse. Per informazioni rivolgiti alla contrada."; }
     else if (!d.payments && !d.unpaidAllowed) { n.hidden = false; n.textContent = "I pagamenti online non sono ancora attivi: puoi guardare la cartina, ma non ancora prenotare."; }
     else if (d.closesAt) { n.hidden = false; n.textContent = "Prenotazioni online aperte fino al " + new Date(d.closesAt).toLocaleString("it-IT", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Rome" }) + "."; }
-    if (!busy) render();
+    if (!busy && $("#sheet").hidden && before !== [...taken].join()) view.refresh();
+    renderBar();
   } catch (e) { say("Non riesco a caricare i posti, riprovo…", 1); }
 }
 
@@ -101,9 +150,9 @@ async function load() {
   if (code) {
     history.replaceState(null, "", "/");
     await api("/api/cancel", { code }).catch(() => {});
-    say("Pagamento annullato: i posti sono stati liberati. Puoi sceglierne altri.");
+    say("Pagamento annullato: i posti sono stati liberati.");
   }
-  render(); await load();
+  renderBar(); await load();
   setInterval(() => { if (!document.hidden) load(); }, 8000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
   addEventListener("resize", fitBar);

@@ -26,10 +26,14 @@ se chiude la pagina o torna indietro, si liberano da soli. Due persone non posso
 | `EVENT_NAME` | `Cena di Contrada 2027` | |
 | `MAX_SEATS_PER_ORDER` | `10` | |
 | `TICKETS_JSON` | | facoltativo, per cambiare tipi e prezzi |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | `smtp.gmail.com` / `465` | invio dei biglietti per email (con Gmail serve una "password per le app") |
+| `MAIL_FROM` | `Contrada Pila <...@gmail.com>` | mittente delle email |
 | `ALLOW_UNPAID_RESERVATIONS` | `1` | solo senza Stripe: online si riserva e si paga in contrada |
 
 Prezzi predefiniti (come 2026): Intero 28 €, Ridotto 6-10 anni 15 €, Bambino 0-5 anni gratis, Omaggio (solo admin).
-Online serve almeno un biglietto a pagamento per ordine.
+Online serve almeno un biglietto a pagamento per ordine, e per ogni posto va scritto il nome di chi siede.
+L'email è obbligatoria: dopo il pagamento arriva il biglietto con codice e QR. L'elenco Excel ha una riga per persona.
+La cartina si può ingrandire/rimpicciolire (pulsanti, due dita, ctrl+rotella) e ruotare; sui tablet in orizzontale parte già ruotata.
 
 ## Stripe
 1. Crea il webhook in Stripe verso `https://<indirizzo>/api/stripe/webhook` con gli eventi

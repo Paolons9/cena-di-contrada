@@ -2,6 +2,7 @@
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Prenotazione - Cena di Contrada</title>
+<link rel="icon" href="/scudo.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -17,12 +18,13 @@ async function check() {
   try {
     const sid = q.get("session_id");
     const b = await api("/api/booking/" + encodeURIComponent(q.get("code") || "") + (sid ? "?session_id=" + encodeURIComponent(sid) : ""));
-    const list = "<ul>" + b.seats.map(s => `<li>Tavolo ${esc(s.id.split("-")[0])}, posto ${esc(s.id.split("-")[1])} · ${esc(s.ticket)}</li>`).join("") + "</ul>";
+    const list = "<ul>" + b.seats.map(s => `<li><b>Tavolo ${esc(s.id.split("-")[0])}, posto ${esc(s.id.split("-")[1])}</b> · ${esc(s.guest)} <span class="muted">(${esc(s.ticket)})</span></li>`).join("") + "</ul>";
     if (b.status === "paid" || b.status === "reserved") {
       box.innerHTML = `<h1>${b.status === "paid" ? "Prenotazione confermata ✔" : "Posti riservati ✔"}</h1>
         <p>Grazie <b>${esc(b.name)}</b>! Ecco i tuoi posti per la ${esc(b.event)}:</p>${list}
-        ${b.status === "paid" ? `<p>Totale pagato: <b>${euro(b.amountCents)}</b>. Ti arriva la ricevuta per email.</p>` : `<p>Il pagamento si fa in contrada.</p>`}
-        <p>Codice prenotazione: <b style="font-size:20px;letter-spacing:2px">${esc(b.code)}</b><br><span class="muted">Fai uno screenshot di questa pagina e mostralo all'ingresso.</span></p>
+        ${b.status === "paid" ? `<p>Totale pagato: <b>${euro(b.amountCents)}</b>.</p>` : `<p>Il pagamento si fa in contrada.</p>`}
+        <p style="text-align:center"><img src="${b.qr}" width="200" height="200" alt="Codice QR del biglietto"><br><b style="font-size:22px;letter-spacing:3px">${esc(b.code)}</b></p>
+        <p class="muted">${b.emailSent ? "Ti abbiamo mandato i biglietti a " + esc(b.email) + ". " : ""}Mostra questo codice all'ingresso (va bene anche uno screenshot).</p>
         <p><a class="g2" href="/">Torna alla cartina</a></p>`;
     } else if (b.status === "pending" && tries++ < 10) {
       setTimeout(check, 2000);
