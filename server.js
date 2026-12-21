@@ -481,7 +481,7 @@ app.get("/api/admin/seats", requireAdmin, wrap(async (req, res) => {
     FROM booking_seats s JOIN bookings b ON b.id = s.booking_id`);
   const seats = {};
   const own = r => req.admin.master || r.sold_by_id === req.admin.id;
-  for (const r of rows) seats[r.seat_id] = !own(r) ? { status: r.status, other: true } : { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, group: groupName(r.sold_group || (r.source === "online" ? "Online" : GROUP_PORTAL)), cel: r.celiaco, lat: r.lattosio, cents: r.price_cents, status: r.status, at: r.created_at };
+  for (const r of rows) seats[r.seat_id] = !own(r) ? { status: r.status, other: true, guest: r.guest_name || r.name, ticket: r.ticket, cel: r.celiaco, lat: r.lattosio } : { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, group: groupName(r.sold_group || (r.source === "online" ? "Online" : GROUP_PORTAL)), cel: r.celiaco, lat: r.lattosio, cents: r.price_cents, status: r.status, at: r.created_at };
   res.set("Cache-Control", "no-store");
   res.json({ seats, me: req.admin, soci: SOCI_URL, tickets: ticketsFor(req.admin), allTickets: TICKETS, payments: !!stripe, mail: !!mailer, open: isOpen(), closesAt: CLOSES_AT });
 }));

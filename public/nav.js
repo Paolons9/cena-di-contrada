@@ -9,7 +9,7 @@ function topbar(el, me, soci) {
     drop("Gestione", [a("/gestione#prenotati", "Lista prenotati"), a("/gestione#tavoli", "Tavoli"), a("/gestione#intolleranze", "Intolleranze"), '<a href="/api/admin/export.csv">Scarica Excel</a>']),
     drop("Statistiche", [a("/gestione#statistiche", "Statistiche"), a("/gestione#costi", "Costi"), a("/gestione#conto", "Conto economico")]),
     drop("Lavoratori", [a("/gestione#persone", "Persone"), a("/gestione#ruoli", "Ruoli")]),
-  ].join("") : "";
+  ].join("") : [a("/admin", "Vendita"), a("/gestione#prenotati", "Lista prenotati"), a("/gestione#tavoli", "Tavoli")].join("");
   el.innerHTML = `<div class="tb"><a class="tbt" href="/admin"><img src="/scudo.png" alt=""><span>Cena di Contrada${me.master ? "" : " · " + esc(me.group || "Vendita")}</span></a>
     <nav class="menu">${menu}${me.master && soci ? `<a class="sezione" href="${esc(soci)}">← Gestione Contrada</a>` : ""}<a href="#" data-esci>Esci</a></nav></div>`;
   el.querySelectorAll(".tendina .voce").forEach(b => b.onclick = e => {

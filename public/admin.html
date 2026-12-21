@@ -216,7 +216,7 @@ $("#pm").addEventListener("change", () => localStorage.setItem(PM, $("#pm").valu
 function onMapClick(e) {
   const el = e.target.closest(".seat"); if (!el) return;
   const id = el.dataset.id;
-  if (data.seats[id] && data.seats[id].other) return say(seatLong(id) + " è già venduto.");
+  if (data.seats[id] && data.seats[id].other) return say(seatLong(id) + ": " + (data.seats[id].guest || "venduto") + (data.seats[id].cel ? " · celiaco" : "") + (data.seats[id].lat ? " · intollerante al lattosio" : ""));
   if (data.seats[id]) { focus = id; view.refresh(); renderDetail(); ssay($("#dmsg"), ""); open("#dsheet"); return; }
   if (sel.has(id)) sel.delete(id); else sel.set(id, { ticket: "intero", guest: "" });
   el.classList.toggle("sel", sel.has(id));
@@ -237,6 +237,7 @@ async function load(force) {
       $("#map").addEventListener("click", onMapClick);
       const want = new URLSearchParams(location.search).get("seat");
       if (want && d.seats[want] && !d.seats[want].other) { focus = want; view.refresh(); renderDetail(); open("#dsheet"); }
+      else if (want && d.seats[want]) { focus = want; view.refresh(); say(seatLong(want) + ": " + (d.seats[want].guest || "venduto")); }
     } else {
       const sig = JSON.stringify(d.seats);
       if (force || sig !== last) view.refresh();

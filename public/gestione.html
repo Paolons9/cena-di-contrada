@@ -99,15 +99,14 @@ const sumC = l => l.reduce((a, p) => a + (p.cents || 0), 0);
 
 const PAGES = {
   async prenotati() {
-    const list = people();
+    const list = people(), full = D.me.master;
     return `<div class="card"><h2>Lista prenotati (${list.length})</h2>
-      <input class="cerca" id="q" type="search" placeholder="Cerca per nome, chi ha comprato o codice">
+      <input class="cerca" id="q" type="search" placeholder="Cerca per nome o tavolo">
       ${TESS?.error ? `<div class="avviso">${esc(TESS.error)}</div>` : ""}
-      <table class="impila"><thead><tr><th>Nome</th><th>Posto</th><th>Biglietto</th><th>Intolleranze</th><th>Comprato da</th><th>Venduto da</th><th>Pagamento</th>${tessSet ? `<th>Tessera ${TESS.year}</th>` : ""}<th>Codice</th></tr></thead>
-      <tbody id="rows">${list.map(p => `<tr data-s="${esc(norm(p.who + " " + p.name + " " + p.code))}"><td>${esc(p.who)}</td>
-        <td><a href="/admin?seat=${p.id}">Tavolo ${p.t} · posto ${p.n}</a></td><td>${esc(ticketLabel(p.ticket))}</td><td>${intol(p)}</td><td>${esc(p.name)}</td>
-        <td>${esc(p.group)}</td><td>${esc(METHOD[p.method] || p.method || "")}${p.status === "reserved" ? " (prova)" : ""}</td>
-        ${tessSet ? `<td>${socio(p)}</td>` : ""}<td>${esc(p.code)}</td></tr>`).join("")}</tbody></table></div>`;
+      <table class="impila"><thead><tr><th>Nome</th><th>Posto</th><th>Biglietto</th><th>Intolleranze</th>${full ? `<th>Comprato da</th><th>Venduto da</th><th>Pagamento</th>${tessSet ? `<th>Tessera ${TESS.year}</th>` : ""}<th>Codice</th>` : ""}</tr></thead>
+      <tbody id="rows">${list.map(p => `<tr data-s="${esc(norm(p.who + " " + (p.name || "") + " " + (p.code || "")))} t${p.t}"><td>${esc(p.who)}</td>
+        <td><a href="/admin?seat=${p.id}">Tavolo ${p.t} · posto ${p.n}</a></td><td>${esc(ticketLabel(p.ticket))}</td><td>${intol(p)}</td>
+        ${full ? `<td>${esc(p.name)}</td><td>${esc(p.group)}</td><td>${esc(METHOD[p.method] || p.method || "")}${p.status === "reserved" ? " (prova)" : ""}</td>${tessSet ? `<td>${socio(p)}</td>` : ""}<td>${esc(p.code)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`;
   },
   async tavoli() {
     const by = id => D.seats[id];
@@ -209,9 +208,9 @@ async function show() {
   const page = (location.hash || "#prenotati").slice(1);
   try {
     D = await api("/api/admin/seats");
-    if (!D.me.master) { location.href = "/admin"; return; }
+    if (!D.me.master && !["prenotati", "tavoli"].includes(page)) { location.hash = "#prenotati"; return; }
     if (!$("#topbar").firstChild) topbar($("#topbar"), D.me, D.soci);
-    if (!TESS && ["prenotati", "statistiche"].includes(page)) {
+    if (!TESS && D.me.master && ["prenotati", "statistiche"].includes(page)) {
       TESS = await api("/api/admin/tesserati").catch(e => ({ error: e.message }));
       tessSet = TESS.names ? new Set(TESS.names.map(norm)) : null;
     }
@@ -223,8 +222,9 @@ addEventListener("hashchange", () => { $("#topbar").innerHTML = ""; show(); });
 
 document.addEventListener("input", e => {
   if (e.target.id !== "q") return;
-  const q = norm(e.target.value);
-  document.querySelectorAll("#rows tr").forEach(tr => tr.hidden = !!q && !q.split(" ").every(w => tr.dataset.s.includes(w)));
+  const raw = e.target.value.toLowerCase().replace(/tavolo/g, " ").trim();
+  const num = /^\d+$/.test(raw) ? raw : null, q = norm(raw);
+  document.querySelectorAll("#rows tr").forEach(tr => tr.hidden = num ? !tr.dataset.s.split(" ").includes("t" + num) : !!q && !q.split(" ").every(w => tr.dataset.s.includes(w)));
 });
 document.addEventListener("submit", async e => {
   e.preventDefault();
