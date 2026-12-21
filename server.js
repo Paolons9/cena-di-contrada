@@ -30,7 +30,7 @@ const stripe = env.STRIPE_SECRET_KEY ? require("stripe")(env.STRIPE_SECRET_KEY) 
 const WEBHOOK_SECRET = env.STRIPE_WEBHOOK_SECRET || "";
 
 // Email dei biglietti (SMTP, per esempio Gmail con password per le app).
-const mailer = env.SMTP_HOST ? nodemailer.createTransport({
+const mailer = env.SMTP_HOST && env.SMTP_PASS ? nodemailer.createTransport({
   host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 465), secure: Number(env.SMTP_PORT || 465) === 465,
   auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
 }) : null;
