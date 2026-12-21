@@ -139,6 +139,7 @@ async function load() {
     const n = $("#notice");
     if (!d.open) { n.hidden = false; n.textContent = "Le prenotazioni online sono chiuse. Per informazioni rivolgiti alla contrada."; }
     else if (!d.payments && !d.unpaidAllowed) { n.hidden = false; n.textContent = "I pagamenti online non sono ancora attivi: puoi guardare la cartina, ma non ancora prenotare."; }
+    else if (d.unpaidAllowed) { n.hidden = false; n.textContent = "Modalità di prova: puoi provare tutta la prenotazione, ma non si paga nulla e i posti vengono solo riservati."; }
     else if (d.closesAt) { n.hidden = false; n.textContent = "Prenotazioni online aperte fino al " + new Date(d.closesAt).toLocaleString("it-IT", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Rome" }) + "."; }
     if (!busy && $("#sheet").hidden && before !== [...taken].join()) view.refresh();
     renderBar();
