@@ -61,7 +61,7 @@
   <label class="f" for="nm">Chi compra</label>
   <input id="nm" maxlength="120" placeholder="Nome e cognome">
   <div class="row">
-    <input id="em" type="email" inputmode="email" maxlength="160" placeholder="Email (facoltativa: manda il biglietto)">
+    <input id="em" type="email" inputmode="email" maxlength="160" placeholder="Email (obbligatoria: arriva il biglietto)">
     <input id="ph" type="tel" inputmode="tel" maxlength="40" placeholder="Telefono">
   </div>
   <div class="row"><input id="nt" maxlength="300" placeholder="Note (allergie, gruppo…)"></div>
@@ -166,6 +166,7 @@ $("#all").addEventListener("change", e => { if (e.target.value) { for (const s o
 $("#go").onclick = async () => {
   const name = $("#nm").value.trim();
   if (!name) return ssay($("#smsg"), "Scrivi il nome di chi compra.", 1);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($("#em").value.trim())) return ssay($("#smsg"), "Scrivi l'email: il biglietto arriva lì.", 1);
   $("#go").disabled = true;
   try {
     const done = await api("/api/admin/book", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim() })), name, email: $("#em").value, phone: $("#ph").value, notes: $("#nt").value, method: $("#pm").value });
