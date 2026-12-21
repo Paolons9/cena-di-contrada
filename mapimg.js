@@ -35,7 +35,7 @@ function mapSvg(mine, label = "Il tuo posto è qui", colors = null) {
   y = y0;
   for (const t of L.RIGHT) {
     table(t, RX, y, true); y += ROW;
-    if (t === 24) { svg += `<rect x="${W - 90}" y="${y - 4}" width="70" height="18" rx="3" fill="#6b8f4e"/><text x="${W - 55}" y="${y + 9}" font-size="10" text-anchor="middle" fill="#fff">ORTO</text>`; y += 24; }
+    if (t === L.ORTO_AFTER) { svg += `<rect x="${W - 90}" y="${y - 4}" width="70" height="18" rx="3" fill="#6b8f4e"/><text x="${W - 55}" y="${y + 9}" font-size="10" text-anchor="middle" fill="#fff">ORTO</text>`; y += 24; }
   }
   const bottom = Math.max(H, y) + 10, total = bottom + 70;
   let bubble = "";
