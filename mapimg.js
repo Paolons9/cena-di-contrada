@@ -15,12 +15,12 @@ function mapSvg(mine, label = "Il tuo posto è qui") {
   let svg = "", y0 = 150, callout = null;
   const table = (t, x, y, alignRight) => {
     const n = L.capacity(t), half = n / 2, w = half * C, tx = alignRight ? x + COLW - w : x, hot = tables.has(t);
-    svg += `<rect x="${tx - 3}" y="${y - 3}" width="${w + 6}" height="${BENCH * 2 + BOARD + 6}" rx="4" fill="${hot ? "#dfe8fb" : "#b9a27c"}" stroke="${hot ? "#1c3f94" : "none"}" stroke-width="3"/>`;
+    svg += `<rect x="${tx - 3}" y="${y - 3}" width="${w + 6}" height="${BENCH * 2 + BOARD + 6}" rx="4" fill="${hot ? "#dfe8fb" : "#b9a27c"}" stroke="${hot ? "#1f4e79" : "none"}" stroke-width="3"/>`;
     svg += `<rect x="${tx}" y="${y + BENCH}" width="${w}" height="${BOARD}" fill="#fff"/><rect x="${tx}" y="${y + BENCH + 5}" width="${w}" height="4" fill="#8fb3dc"/>`;
     svg += `<text x="${tx + w / 2}" y="${y + BENCH + BOARD - 2}" font-size="12" text-anchor="middle" fill="#222">${t}</text>`;
     for (let i = 1; i <= n; i++) {
       const top = i <= half, k = top ? i - 1 : i - half - 1, sx = tx + k * C + 2, sy = top ? y + 2 : y + BENCH + BOARD + 2, id = t + "-" + i, me = set.has(id);
-      svg += `<rect x="${sx}" y="${sy}" width="${C - 4}" height="${BENCH - 4}" rx="2" fill="${me ? "#1c3f94" : "#e9f3e6"}" stroke="${me ? "#0f2560" : "#9cb79a"}"/>`;
+      svg += `<rect x="${sx}" y="${sy}" width="${C - 4}" height="${BENCH - 4}" rx="2" fill="${me ? "#1f4e79" : "#e9f3e6"}" stroke="${me ? "#0f2560" : "#9cb79a"}"/>`;
       if (me) {
         svg += `<text x="${sx + (C - 4) / 2}" y="${sy + 12}" font-size="10" text-anchor="middle" fill="#fff">${i}</text>`;
         if (!callout) callout = { x: sx + (C - 4) / 2, y: top ? sy : sy + BENCH - 4, up: top, left: x < W / 2 };
@@ -40,8 +40,8 @@ function mapSvg(mine, label = "Il tuo posto è qui") {
   if (callout) {
     const bw = 190, bh = 34, bx = Math.min(Math.max(callout.x - bw / 2, 8), W - bw - 8), by = callout.up ? callout.y - bh - 16 : callout.y + 16;
     const ay = callout.up ? by + bh : by;
-    bubble = `<g><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="17" fill="#1c3f94" stroke="#fff" stroke-width="2"/>
-      <path d="M${callout.x - 8} ${ay} L${callout.x} ${callout.up ? callout.y - 1 : callout.y + 1} L${callout.x + 8} ${ay} Z" fill="#1c3f94"/>
+    bubble = `<g><rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="17" fill="#1f4e79" stroke="#fff" stroke-width="2"/>
+      <path d="M${callout.x - 8} ${ay} L${callout.x} ${callout.up ? callout.y - 1 : callout.y + 1} L${callout.x + 8} ${ay} Z" fill="#1f4e79"/>
       <text x="${bx + bw / 2}" y="${by + 22}" font-size="15" text-anchor="middle" fill="#fff">${label}</text></g>`;
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${total}" viewBox="0 0 ${W} ${total}" font-family="DejaVu Sans">

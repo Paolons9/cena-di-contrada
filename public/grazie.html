@@ -23,7 +23,7 @@ async function check() {
       box.innerHTML = `<h1>${b.status === "paid" ? "Prenotazione confermata ✔" : "Posti riservati ✔"}</h1>
         <p>Grazie <b>${esc(b.name)}</b>! Ecco i tuoi posti per la ${esc(b.event)}:</p>${list}
         ${b.status === "paid" ? `<p>Totale pagato: <b>${euro(b.amountCents)}</b>.</p>` : `<p>Il pagamento si fa in contrada.</p>`}
-        <p style="text-align:center"><img src="${b.qr}" width="200" height="200" alt="Codice QR del biglietto"><br><b style="font-size:22px;letter-spacing:3px;color:#1c3f94">${esc(b.code)}</b></p>
+        <p style="text-align:center"><img src="${b.qr}" width="200" height="200" alt="Codice QR del biglietto"><br><b style="font-size:22px;letter-spacing:3px;color:#1f4e79">${esc(b.code)}</b></p>
         <p class="muted">${b.emailSent ? "Ti abbiamo mandato i biglietti a " + esc(b.email) + ". " : ""}Mostra questo codice all'ingresso (va bene anche uno screenshot).</p>
         <p style="text-align:center"><a class="p" style="display:inline-block;padding:12px 18px;border-radius:10px;text-decoration:none" href="/api/booking/${encodeURIComponent(b.code)}/pdf" target="_blank">Scarica i biglietti (PDF)</a></p>
         <h2 style="margin:18px 0 6px">${b.seats.length > 1 ? "I vostri posti sono qui" : "Il tuo posto è qui"}</h2>

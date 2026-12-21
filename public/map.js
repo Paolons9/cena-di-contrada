@@ -18,7 +18,7 @@ function mapHTML(state, orient) {
   };
   const right = [];
   L.RIGHT.forEach(t => { right.push(table(t)); if (t === 24) right.push('<div class="orto">ORTO</div>'); });
-  const head = `<div class="head"><div class="fence"></div><div class="mask"><img src="/scudo.png" alt="Scudo della contrada" width="110" height="110"></div><div class="fence"></div></div>
+  const head = `<div class="head"><div class="fence"></div><div class="mask"><img src="/scudo.png" alt="Scudo della contrada" width="107" height="110"></div><div class="fence"></div></div>
      <div class="palco"><div class="board"><b>Tavolo del palco · non prenotabile</b></div></div>`;
   const arch = `<div class="arch"><span>Arco · ingresso</span></div>`;
   if (orient === "h")
