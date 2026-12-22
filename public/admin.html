@@ -53,13 +53,10 @@
   <div class="top"><h2>Nuova vendita</h2><button class="close" data-close aria-label="Chiudi">×</button></div>
   <div class="row"><select id="all" style="flex:none;width:auto"><option value="">Tipo per tutti…</option></select></div>
   <div id="guests"></div>
-  <label class="f" for="nm">Chi compra</label>
-  <input id="nm" maxlength="120" placeholder="Nome e cognome">
   <div class="row">
-    <input id="em" type="email" inputmode="email" maxlength="160" placeholder="Email (obbligatoria: arriva il biglietto)">
-    <input id="ph" type="tel" inputmode="tel" maxlength="40" placeholder="Telefono">
+    <input id="em" type="email" inputmode="email" maxlength="160" placeholder="Email (facoltativa: per ricevere il biglietto)">
+    <input id="ph" type="tel" inputmode="tel" maxlength="40" placeholder="Telefono (facoltativo)">
   </div>
-  <div class="row"><input id="nt" maxlength="300" placeholder="Note (allergie, gruppo…)"></div>
   <div class="row">
     <label class="f" for="pm" style="margin:0">Pagato con</label>
     <select id="pm" style="flex:none;width:auto"><option value="contanti">Contanti</option><option value="sumup">SumUp</option></select>
@@ -141,14 +138,13 @@ $("#guests").addEventListener("click", e => { const id = e.target.dataset.x; if 
 $("#all").addEventListener("change", e => { if (e.target.value) { for (const s of sel.values()) s.ticket = e.target.value; renderSheet(); e.target.value = ""; } });
 
 $("#go").onclick = async () => {
-  const name = $("#nm").value.trim();
-  if (!name) return ssay($("#smsg"), "Scrivi il nome di chi compra.", 1);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($("#em").value.trim())) return ssay($("#smsg"), "Scrivi l'email: il biglietto arriva lì.", 1);
+  const em = $("#em").value.trim();
+  if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return ssay($("#smsg"), "L'email non sembra corretta: correggila o lasciala vuota.", 1);
   $("#go").disabled = true;
   try {
-    const done = await api("/api/admin/book", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim(), cel: !!s.cel, lat: !!s.lat })), name, email: $("#em").value, phone: $("#ph").value, notes: $("#nt").value, method: $("#pm").value });
-    say(`Salvata: ${sel.size} posti a nome di ${name}.` + ($("#em").value.trim() && data.mail ? " Biglietto inviato per email." : ""));
-    sel.clear(); ["#nm", "#em", "#ph", "#nt"].forEach(s => ($(s).value = ""));
+    const done = await api("/api/admin/book", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim(), cel: !!s.cel, lat: !!s.lat })), email: em, phone: $("#ph").value, method: $("#pm").value });
+    say(`Salvata: ${sel.size} posti.` + (em && data.mail ? " Biglietto inviato per email." : ""));
+    sel.clear(); ["#em", "#ph"].forEach(s => ($(s).value = ""));
     closeAll();
     showTicket(done.code);
   } catch (e) { ssay($("#smsg"), e.message, 1); }
