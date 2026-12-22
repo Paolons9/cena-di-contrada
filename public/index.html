@@ -30,8 +30,6 @@
   <div class="top"><h2 id="sh-t">I tuoi biglietti</h2><button class="close" id="back" aria-label="Chiudi">×</button></div>
   <div class="small muted">Scrivi il nome di chi siede in ogni posto e scegli il tipo di biglietto.</div>
   <div id="guests"></div>
-  <label class="f" for="nm">Il tuo nome e cognome</label>
-  <input id="nm" autocomplete="name" maxlength="120" placeholder="Chi prenota">
   <label class="f" for="em">Email (obbligatoria: ti mandiamo qui i biglietti)</label>
   <input id="em" type="email" inputmode="email" autocomplete="email" maxlength="160" placeholder="nome@esempio.it">
   <label class="f" for="ph">Telefono (facoltativo)</label>
@@ -108,17 +106,15 @@ $("#guests").addEventListener("click", e => {
   renderSheet();
 });
 // Il primo nome diventa anche il nome di chi prenota, se vuoto
-$("#guests").addEventListener("blur", e => { if (e.target.dataset.g && !$("#nm").value && e.target === $("#guests input")) $("#nm").value = e.target.value; }, true);
 
 $("#go").onclick = async () => {
   for (const [id, s] of sel) if (s.guest.trim().length < 2) { ssay(`Scrivi il nome per ${seatLong(id)}.`, 1); $(`[data-g="${id}"]`).focus(); return; }
-  const name = $("#nm").value.trim(), email = $("#em").value.trim();
-  if (name.length < 3) { ssay("Scrivi il tuo nome e cognome.", 1); return $("#nm").focus(); }
+  const email = $("#em").value.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { ssay("Serve un'email valida: ti mandiamo lì i biglietti.", 1); return $("#em").focus(); }
   if (!total()) { ssay("Serve almeno un biglietto a pagamento per ordine.", 1); return; }
   busy = true; $("#go").disabled = true; ssay(cfg.payments ? "Blocco i posti e apro il pagamento…" : "Prenoto…");
   try {
-    const r = await api("/api/checkout", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim(), cel: !!s.cel, lat: !!s.lat })), name, email, phone: $("#ph").value.trim() });
+    const r = await api("/api/checkout", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim(), cel: !!s.cel, lat: !!s.lat })), email, phone: $("#ph").value.trim() });
     location.href = r.url;
   } catch (e) {
     busy = false; $("#go").disabled = false;

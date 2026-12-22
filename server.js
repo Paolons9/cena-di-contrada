@@ -284,8 +284,8 @@ app.post("/api/checkout", wrap(async (req, res) => {
   const { seats, error } = parseSeats(req.body.seats, MAX_SEATS, t => t.online, true);
   if (error) return res.status(400).json({ error });
   if (!seats.some(s => s.cents > 0)) return res.status(400).json({ error: "Serve almeno un biglietto a pagamento per ordine." });
-  const name = clean(req.body.name), email = clean(req.body.email, 160), phone = clean(req.body.phone, 40);
-  if (name.length < 3) return res.status(400).json({ error: "Inserisci nome e cognome." });
+  // niente nome di chi prenota: la prenotazione prende il nome del primo commensale
+  const name = seats[0].guest, email = clean(req.body.email, 160), phone = clean(req.body.phone, 40) || null;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Inserisci un'email valida: ti mandiamo lì i biglietti." });
 
   const status = stripe ? "pending" : "reserved";
