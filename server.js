@@ -486,6 +486,23 @@ app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
   res.json({ ok: true, code: b.code });
 }));
 
+// Sposta una persona su un posto libero (solo da Gestione Contrada). Nome, biglietto, pagamento e intolleranze restano.
+app.post("/api/admin/move", requireAdmin, requireMaster, wrap(async (req, res) => {
+  const from = String(req.body.from || ""), to = String(req.body.to || "");
+  if (!LAYOUT.isSeat(to)) return res.status(400).json({ error: "Posto di destinazione non valido." });
+  try {
+    const { rows: [r] } = await pool.query(`UPDATE booking_seats SET seat_id = $2 WHERE seat_id = $1 RETURNING booking_id`, [from, to]);
+    if (!r) return res.status(404).json({ error: "Il posto di partenza è già libero." });
+    // il biglietto mandato per email ha il posto vecchio: si può rimandare
+    await pool.query(`UPDATE bookings SET ticket_sent_at = NULL WHERE id = $1`, [r.booking_id]);
+    console.log(`Spostamento ${from} -> ${to} (prenotazione ${r.booking_id}) da ${req.admin.name}`);
+    res.json({ ok: true });
+  } catch (e) {
+    if (e.code === "23505") return res.status(409).json({ error: "Il posto scelto è già occupato." });
+    throw e;
+  }
+}));
+
 app.post("/api/admin/release", requireAdmin, wrap(async (req, res) => {
   const seat = String(req.body.seat || "");
   if (!req.admin.master) {

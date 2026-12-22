@@ -84,11 +84,11 @@
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-let data = { seats: {}, tickets: [] }, sel = new Map(), focus = null, query = "", view = null, last = "";
+let data = { seats: {}, tickets: [] }, sel = new Map(), focus = null, moving = null, query = "", view = null, last = "";
 const T = id => (data.allTickets || data.tickets).find(t => t.id === id) || { label: id, cents: 0 };
 const STATUS = { paid: "Pagato", reserved: "Prova (non pagato)", pending: "Pagamento online in corso", cancelled: "Annullata" };
 const METHOD = { carta: "carta", contanti: "contanti", sumup: "SumUp" };
-const seller = b => b.seller || (b.source === "online" ? "Online" : "—");
+const seller = b => b.group || (b.source === "online" ? "Online" : "—");
 const where = b => "venduto da " + seller(b) + (b.method ? " · " + (METHOD[b.method] || b.method) : "");
 
 function say(t, e) { const m = $("#msg"); m.hidden = !t; m.textContent = t; m.className = "msg" + (e ? " e" : ""); fitBar(); }
@@ -100,7 +100,7 @@ function seatState(id) {
   if (b) c = b.status === "paid" ? "k" : b.status === "reserved" ? "r" : "p";
   else if (sel.has(id)) c = "sel";
   if (b && matches(b)) c += " hl";
-  if (id === focus) c += " foc";
+  if (id === focus || id === moving) c += " foc";
   return c;
 }
 
@@ -166,6 +166,7 @@ function renderDetail() {
       ${b.email && data.mail ? `<button class="g2" data-act="mail">Rimanda biglietto</button>` : ""}
       <button class="p" data-act="show">Mostra biglietto</button>
       <a class="g2" href="/api/booking/${encodeURIComponent(b.code)}/pdf" target="_blank">Biglietti PDF</a>
+      ${data.me.master ? `<button class="g2" data-act="move">Sposta su un altro posto</button>` : ""}
       <button class="g2 danger" data-act="rel">Libera questo posto</button>
     </div>`;
 }
@@ -174,6 +175,7 @@ $("#dbody").addEventListener("click", async e => {
   const b = data.seats[focus], m = $("#dmsg");
   try {
     if (act === "show") { const c = b.code; closeAll(); return showTicket(c); }
+    if (act === "move") { const f = focus; closeAll(); moving = f; sel.clear(); view.refresh(); renderTop(); return say(`Tocca il posto libero dove spostare ${data.seats[f].guest || data.seats[f].name} (${seatName(f)}). Tocca di nuovo ${seatName(f)} per annullare.`); }
     if (act === "guest") { await api("/api/admin/guest", { seat: focus, guest: $("#gname").value, cel: $("#gcel").checked, lat: $("#glat").checked }); ssay(m, "Salvato."); }
     if (act === "rel") {
       const warn = b.status === "paid" && b.method === "carta" ? "\nÈ stato pagato online: il rimborso va fatto a parte da Stripe." : "";
@@ -206,6 +208,18 @@ $("#pm").addEventListener("change", () => localStorage.setItem(PM, $("#pm").valu
 function onMapClick(e) {
   const el = e.target.closest(".seat"); if (!el) return;
   const id = el.dataset.id;
+  if (moving) {
+    const from = moving;
+    if (id === from) { moving = null; view.refresh(); return say("Spostamento annullato."); }
+    if (data.seats[id]) return say(seatLong(id) + " è occupato: scegli un posto libero, o tocca " + seatName(from) + " per annullare.", 1);
+    if (!confirm(`Spostare ${data.seats[from].guest || data.seats[from].name} da ${seatLong(from)} a ${seatLong(id)}?`)) return;
+    moving = null;
+    return api("/api/admin/move", { from, to: id }).then(async () => {
+      await load(true); focus = id; view.refresh(); renderDetail();
+      ssay($("#dmsg"), "Spostato." + (data.seats[id]?.email && data.mail ? " Il biglietto via email ha ancora il posto vecchio: usa \"Rimanda biglietto\"." : ""));
+      open("#dsheet");
+    }).catch(err => { say(err.message, 1); load(true); });
+  }
   if (data.seats[id] && data.seats[id].other) return say(seatLong(id) + ": " + (data.seats[id].guest || "venduto") + (data.seats[id].cel ? " · celiaco" : "") + (data.seats[id].lat ? " · intollerante al lattosio" : ""));
   if (data.seats[id]) { focus = id; view.refresh(); renderDetail(); ssay($("#dmsg"), ""); open("#dsheet"); return; }
   if (sel.has(id)) sel.delete(id); else sel.set(id, { ticket: "intero", guest: "" });
