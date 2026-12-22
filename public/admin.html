@@ -166,7 +166,7 @@ function renderDetail() {
       ${b.email && data.mail ? `<button class="g2" data-act="mail">Rimanda biglietto</button>` : ""}
       <button class="p" data-act="show">Mostra biglietto</button>
       <a class="g2" href="/api/booking/${encodeURIComponent(b.code)}/pdf" target="_blank">Biglietti PDF</a>
-      ${data.me.master ? `<button class="g2" data-act="move">Sposta su un altro posto</button>` : ""}
+      ${data.me.canMove ? `<button class="g2" data-act="move">Sposta su un altro posto</button>` : ""}
       <button class="g2 danger" data-act="rel">Libera questo posto</button>
     </div>`;
 }

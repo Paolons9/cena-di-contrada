@@ -225,7 +225,7 @@ async function getAdmin(req) {
   const g = uid[0] === "g";
   const { rows: [u] } = await pool.query(`SELECT id, name, soci FROM sellers WHERE id = $1 AND active`, [Number(g ? uid.slice(1) : uid)]);
   if (!u) return null;
-  return { id: u.id, name: u.name, master: g, soci: g, group: g ? GROUP_PORTAL : GROUP_DIRECT };
+  return { id: u.id, name: u.name, master: g, soci: g, group: g ? GROUP_PORTAL : GROUP_DIRECT, canMove: g && MOVERS.includes(String(u.name || "").trim().toLowerCase()) };
 }
 const requireAdmin = (req, res, next) => getAdmin(req).then(u => {
   if (!u) return res.status(401).json({ error: "Accesso richiesto." });
@@ -441,6 +441,8 @@ app.post("/api/admin/login", wrap(async (req, res) => {
 // Accesso automatico da "Gestione Contrada" (app soci): link firmato con SSO_SECRET, valido 2 minuti.
 // /admin/sso?u=<utente>&n=<nome>&t=<ms>&s=<hmac_sha256(SSO_SECRET, u|n|t) in hex>
 const SSO_SECRET = env.SSO_SECRET || "";
+// chi può spostare le persone da un posto all'altro (nomi di Gestione Contrada, separati da virgola)
+const MOVERS = (env.SSO_MASTERS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
 const SOCI_URL = (env.SOCI_URL || "https://gestione-soci-contrada-pila.onrender.com").replace(/\/$/, "");
 app.get("/admin/sso", wrap(async (req, res) => {
   const u = clean(req.query.u, 60).toLowerCase(), n = clean(req.query.n, 60), t = Number(req.query.t);
@@ -487,7 +489,8 @@ app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
 }));
 
 // Sposta una persona su un posto libero (solo da Gestione Contrada). Nome, biglietto, pagamento e intolleranze restano.
-app.post("/api/admin/move", requireAdmin, requireMaster, wrap(async (req, res) => {
+app.post("/api/admin/move", requireAdmin, wrap(async (req, res) => {
+  if (!req.admin.canMove) return res.status(403).json({ error: "Solo Pierpaolo può spostare le persone tra i posti." });
   const from = String(req.body.from || ""), to = String(req.body.to || "");
   if (!LAYOUT.isSeat(to)) return res.status(400).json({ error: "Posto di destinazione non valido." });
   try {
