@@ -17,13 +17,10 @@
   .tkin{max-width:1100px;margin:auto;padding:12px 16px 24px}
   .tkhead{display:flex;gap:12px;align-items:center;background:#1f4e79;color:#fff;border-radius:12px;padding:10px 14px}
   .tkhead img{width:48px;height:48px}.tkhead>div{flex:1}.tkhead b{font-size:20px}
-  .tkbody{display:flex;gap:18px;margin-top:14px;align-items:flex-start}
-  .tkqr{flex:1;text-align:center}.tkqr img{width:min(320px,80vw);height:auto;image-rendering:pixelated}
-  .tkcode{font-size:30px;font-weight:800;letter-spacing:4px;margin:4px 0 10px;color:#1f4e79}
-  .tkseat{color:#1f4e79;display:flex;justify-content:space-between;gap:10px;font-size:20px;padding:8px 4px;border-bottom:1px solid #eee}
-  .tkmap{flex:1;text-align:center}.tkmap img{width:100%;max-height:calc(100vh - 140px);object-fit:contain;border-radius:10px}
-  .tkhere{font-weight:800;font-size:20px;color:#1f4e79;margin-bottom:6px}
-  @media (max-width:760px){.tkbody{flex-direction:column}}
+  .tkbody{display:flex;gap:18px;margin-top:14px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x mandatory}
+  .tkbody img{flex:none;height:calc(100vh - 110px);max-width:calc(100vw - 32px);object-fit:contain;background:#fff;border:1px solid #d7dee8;border-radius:10px;scroll-snap-align:center}
+  .tkmail{margin-top:6px}
+
 </style>
 </head>
 <body>
@@ -69,10 +66,8 @@
 <div id="tk" hidden>
   <div class="tkin">
     <div class="tkhead"><img src="/scudo.png" alt=""><div><b id="tkev"></b><div class="small">Fai una foto a questo biglietto</div></div><a class="g2" id="tkpdf" target="_blank" style="background:#fff">Stampa / PDF</a><button class="p" id="tkok">Fatto</button></div>
-    <div class="tkbody">
-      <div class="tkqr"><img id="tkqr" alt="QR del biglietto"><div class="tkcode" id="tkcode"></div><div id="tkseats"></div><div class="small muted" id="tkmail"></div></div>
-      <div class="tkmap"><div class="tkhere">Il tuo posto è qui</div><img id="tkmap" alt="Cartina con il posto evidenziato"></div>
-    </div>
+    <div class="tkbody" id="tkbody"></div>
+    <div class="small muted tkmail" id="tkmail"></div>
   </div>
 </div>
 
@@ -194,12 +189,11 @@ $("#dbody").addEventListener("click", async e => {
 async function showTicket(code) {
   try {
     const t = await api("/api/booking/" + encodeURIComponent(code));
-    $("#tkev").textContent = t.event; $("#tkqr").src = t.qr; $("#tkcode").textContent = t.code;
-    $("#tkseats").innerHTML = t.seats.map(s => `<div class="tkseat"><b>Tavolo ${esc(s.id.split("-")[0])} · Posto ${esc(s.id.split("-")[1])}</b><span>${esc(s.guest || t.name)}</span></div>`).join("");
-    $("#tkmail").textContent = t.email ? "Biglietto anche via email a " + t.email : "";
+    $("#tkev").textContent = t.event;
+    const base = "/api/booking/" + encodeURIComponent(code);
+    $("#tkbody").innerHTML = t.seats.map((s, i) => `<img src="${base}/ticket.png?n=${i}" alt="Biglietto tavolo ${esc(s.id.split("-")[0])} posto ${esc(s.id.split("-")[1])}">`).join("");
+    $("#tkmail").textContent = (t.seats.length > 1 ? t.seats.length + " biglietti: scorri di lato per vederli tutti. " : "") + (t.email ? "Biglietto anche via email a " + t.email : "");
     $("#tkpdf").href = "/api/booking/" + encodeURIComponent(code) + "/pdf";
-    $("#tkmap").src = "/api/booking/" + encodeURIComponent(code) + "/map.png";
-    document.querySelector("#tk .tkhere").textContent = t.seats.length > 1 ? "I vostri posti sono qui" : "Il tuo posto è qui";
     $("#tk").hidden = false; document.body.style.overflow = "hidden";
   } catch (e) { say(e.message, 1); }
 }
