@@ -692,6 +692,6 @@ app.use((err, req, res, next) => {
 });
 
 migrate().then(() => {
-  app.listen(PORT, () => console.log(`Pronto su ${BASE_URL} (pagamenti ${stripe ? "Stripe" : "disattivati"}, email ${mailer ? "attive" : "disattivate"})`));
+  app.listen(PORT, () => console.log(`Pronto su ${BASE_URL} (pagamenti ${stripe ? "Stripe " + (/^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY) ? "LIVE" : "TEST") + (WEBHOOK_SECRET ? " con webhook" : " SENZA webhook") : "disattivati"}${ALLOW_UNPAID ? ", modalità prova" : ""}, email ${mailer ? "attive" : "disattivate"})`));
   setInterval(() => purgeExpired().catch(e => console.error(e.message)), 60e3).unref();
 }).catch(e => { console.error("Migrazione fallita:", e); process.exit(1); });
