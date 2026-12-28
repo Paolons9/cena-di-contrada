@@ -124,7 +124,7 @@ function renderTop() {
 // ---- Socio a cui mostrare i biglietti nell'app ----
 // Cerca mentre si scrive; `scelto(s)` riceve { numero, nome }
 function cercaSocio(el, scelto) {
-  el.innerHTML = `<label class="f" for="${el.id}q">Chi compra è socio? Cercalo per nome</label><input id="${el.id}q" type="search" autocomplete="off" placeholder="Nome e cognome (facoltativo)" maxlength="60"><p class="small muted" role="status">I biglietti gli compaiono nell'app dei contradaioli.</p><ul hidden></ul>`;
+  el.innerHTML = `<label class="f" for="${el.id}q">Socio (facoltativo)</label><input id="${el.id}q" type="search" autocomplete="off" placeholder="Cerca per nome e cognome" maxlength="60"><p class="small muted" role="status">Se lo scegli, i biglietti gli compaiono nell'app. Puoi anche lasciarlo vuoto.</p><ul hidden></ul>`;
   const q = el.querySelector("input"), ul = el.querySelector("ul"), p = el.querySelector("p"), di = p.textContent;
   let giro = 0, attesa;
   q.oninput = () => {
