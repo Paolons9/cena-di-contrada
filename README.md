@@ -28,6 +28,8 @@ se chiude la pagina o torna indietro, si liberano da soli. Due persone non posso
 | `TICKETS_JSON` | | facoltativo, per cambiare tipi e prezzi |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | `smtp.gmail.com` / `465` | invio dei biglietti per email (con Gmail serve una "password per le app") |
 | `MAIL_FROM` | `Contrada Pila <...@gmail.com>` | mittente delle email |
+| `EVENT_DATE` | `2027-08-13` | giorno della cena, per l'app dei contradaioli |
+| `SOCI_ARCHIVIO_URL` | `postgres://cena_lettura:...` | facoltativo: ricerca del socio nella vendita (`sql/cerca-soci.sql`) |
 | `ALLOW_UNPAID_RESERVATIONS` | `1` | solo senza Stripe: online si riserva e si paga in contrada |
 
 Prezzi predefiniti (come 2026): Intero 28 €, Ridotto 6-10 anni 15 €, Bambino 0-5 anni gratis, Omaggio (solo admin).
@@ -57,3 +59,7 @@ DATABASE_URL=postgres://... ADMIN_PASSWORD=... node server.js
 ## Sezione dentro Gestione Contrada
 
 Chi entra dal pulsante "Cena di contrada" di Gestione Contrada (variabili `SSO_SECRET` qui e `CENA_SSO_SECRET` là, stesso valore) vede la vendita con il menu: Gestione (lista prenotati, tavoli, venditori, Excel), Statistiche (grafici, costi, conto economico), Lavoratori (persone e ruoli). Le sue vendite contano come "Contrada". I tesserati dell'anno arrivano da Gestione Contrada (`SOCI_URL`, endpoint firmato `/cena/tesserati`). L'app aperta direttamente con un accesso da venditore (es. tabaccheria) mostra solo la vendita.
+
+## Biglietti nell'app dei contradaioli
+
+L'app (repository `sito-contrada-pila`, cartella `area/`) mostra a ogni socio i suoi biglietti in "I miei biglietti". Li trova in tre modi: l'email della prenotazione è quella della sua tessera; chi ha venduto ha scelto il socio nella vendita (tabella `booking_soci`); il socio ha scritto il codice del biglietto nell'app. Legge direttamente questo archivio con l'accesso `area_biglietti`, che può solo chiamare le due funzioni di `sql/area.sql`. Celiachia e intolleranze non escono. La ricerca del socio c'è solo per chi entra da Gestione Contrada, non per la tabaccheria.
