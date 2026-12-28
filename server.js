@@ -32,6 +32,8 @@ const ticketsFor = me => TICKETS.filter(t => !t.hidden && (t.online || (me && me
 const TICKET = Object.fromEntries(TICKETS.map(t => [t.id, t]));
 const EVENT_NAME = env.EVENT_NAME || "Cena di Contrada";
 const EVENT_WHEN = env.EVENT_WHEN || "Venerdì 13 agosto 2027";
+// Giorno della cena: dopo, l'app dei contradaioli non mostra più i biglietti nella Home
+const EVENT_DATE = env.EVENT_DATE || "2027-08-13";
 const MAX_SEATS = Number(env.MAX_SEATS_PER_ORDER || 10);
 const CLOSES_AT = env.BOOKING_CLOSES_AT ? new Date(env.BOOKING_CLOSES_AT) : null;
 const HOLD_MINUTES = 32; // la sessione Stripe scade dopo 30 minuti (minimo consentito)
@@ -56,6 +58,15 @@ const pool = new Pool({
   ssl: /localhost|127\.0\.0\.1/.test(env.DATABASE_URL) ? false : { rejectUnauthorized: false },
   max: 5,
 });
+
+// Archivio di Gestione Soci, solo per cercare un socio per nome (sql/cerca-soci.sql). Senza, nella vendita il campo non c'è.
+const sociPool = env.SOCI_ARCHIVIO_URL ? new Pool({
+  connectionString: env.SOCI_ARCHIVIO_URL,
+  ssl: /localhost|127\.0\.0\.1/.test(env.SOCI_ARCHIVIO_URL) ? false : { rejectUnauthorized: false },
+  max: 2, connectionTimeoutMillis: 10e3,
+}) : null;
+if (sociPool) sociPool.on("error", e => console.error("Archivio soci:", e.message));
+const cercaSoci = async (testo, uno = null) => (await sociPool.query(`SELECT * FROM area.cerca_soci($1, $2::int)`, [testo, uno])).rows;
 
 // ---------- Database ----------
 async function migrate() {
@@ -115,9 +126,31 @@ async function migrate() {
       role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
       PRIMARY KEY (worker_id, role_id)
     );
+    -- a quali soci mostrare i biglietti nell'app dei contradaioli, oltre a chi ha la stessa email
+    CREATE TABLE IF NOT EXISTS booking_soci (
+      booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+      numero INTEGER NOT NULL, nome TEXT NOT NULL, come TEXT NOT NULL CHECK (come IN ('vendita','codice')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (booking_id, numero)
+    );
+    CREATE INDEX IF NOT EXISTS booking_soci_numero ON booking_soci(numero);
+    CREATE TABLE IF NOT EXISTS sala (id INTEGER PRIMARY KEY CHECK (id = 1), dati JSONB NOT NULL);
     CREATE INDEX IF NOT EXISTS booking_seats_booking ON booking_seats(booking_id);
     CREATE INDEX IF NOT EXISTS bookings_pending ON bookings(expires_at) WHERE status = 'pending';
   `);
+  // serata e pianta per l'app: così la cartina è sempre quella di layout.js
+  const fila = l => l.map(t => [t, LAYOUT.capacity(t)]);
+  await pool.query(`INSERT INTO sala VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET dati = excluded.dati`, [JSON.stringify({
+    evento: EVENT_NAME, quando: EVENT_WHEN, data: EVENT_DATE, url: BASE_URL, sinistra: fila(LAYOUT.LEFT), destra: fila(LAYOUT.RIGHT), orto: LAYOUT.ORTO_AFTER,
+    tipi: Object.fromEntries(TICKETS.map(t => [t.id, t.label])) })]);
+}
+
+// Mostra i biglietti a un socio nell'app. Il nome si rilegge dall'archivio: dal tablet arriva solo il numero.
+async function collegaSocio(bookingId, numero) {
+  const [s] = Number.isInteger(numero) ? await cercaSoci("", numero) : [];
+  if (!s) return null;
+  await pool.query(`INSERT INTO booking_soci (booking_id, numero, nome, come) VALUES ($1, $2, $3, 'vendita') ON CONFLICT DO NOTHING`, [bookingId, s.numero, s.nome]);
+  return s.nome;
 }
 
 // Libera i posti delle prenotazioni online non pagate e scadute.
@@ -463,11 +496,14 @@ app.get("/api/admin/seats", requireAdmin, wrap(async (req, res) => {
   const { rows } = await pool.query(`
     SELECT s.seat_id, s.ticket, s.guest_name, b.code, b.name, b.email, b.phone, b.notes, b.source, b.status, b.created_at, b.pay_method, b.sold_by, b.sold_by_id, b.sold_group, s.price_cents, s.celiaco, s.lattosio
     FROM booking_seats s JOIN bookings b ON b.id = s.booking_id`);
+  const { rows: legami } = req.admin.master ? await pool.query(`SELECT b.code, c.numero, c.nome FROM booking_soci c JOIN bookings b ON b.id = c.booking_id ORDER BY c.created_at`) : { rows: [] };
+  const soci = {};
+  for (const l of legami) (soci[l.code] ||= []).push({ numero: l.numero, nome: l.nome });
   const seats = {};
   const own = r => req.admin.master || r.sold_by_id === req.admin.id;
-  for (const r of rows) seats[r.seat_id] = !own(r) ? { status: r.status, other: true, guest: r.guest_name || r.name, ticket: r.ticket, cel: r.celiaco, lat: r.lattosio } : { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, group: groupName(r.sold_group || (r.source === "online" ? "Online" : GROUP_PORTAL)), cel: r.celiaco, lat: r.lattosio, cents: r.price_cents, status: r.status, at: r.created_at };
+  for (const r of rows) seats[r.seat_id] = !own(r) ? { status: r.status, other: true, guest: r.guest_name || r.name, ticket: r.ticket, cel: r.celiaco, lat: r.lattosio } : { ticket: r.ticket, guest: r.guest_name, code: r.code, name: r.name, email: r.email, phone: r.phone, notes: r.notes, source: r.source, method: r.pay_method, seller: r.sold_by, sellerId: r.sold_by_id, group: groupName(r.sold_group || (r.source === "online" ? "Online" : GROUP_PORTAL)), cel: r.celiaco, lat: r.lattosio, cents: r.price_cents, status: r.status, at: r.created_at, soci: soci[r.code] };
   res.set("Cache-Control", "no-store");
-  res.json({ seats, me: req.admin, soci: SOCI_URL, tickets: ticketsFor(req.admin), allTickets: TICKETS, payments: !!stripe, mail: !!mailer, open: isOpen(), closesAt: CLOSES_AT });
+  res.json({ seats, me: req.admin, cercaSoci: !!sociPool && req.admin.master, soci: SOCI_URL, tickets: ticketsFor(req.admin), allTickets: TICKETS, payments: !!stripe, mail: !!mailer, open: isOpen(), closesAt: CLOSES_AT });
 }));
 
 app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
@@ -483,7 +519,24 @@ app.post("/api/admin/book", requireAdmin, wrap(async (req, res) => {
     source: "cartaceo", payMethod, soldBy: req.admin.name, soldById: req.admin.id, soldGroup: req.admin.group, status: "paid" });
   if (b.conflict) return res.status(409).json({ error: "Posti già occupati: " + b.conflict.join(", "), taken: b.conflict });
   sendTicket(b.id);
-  res.json({ ok: true, code: b.code });
+  // la vendita è già fatta: se il socio non si collega, si riprova dal dettaglio del posto
+  const chiesto = sociPool && req.admin.master && req.body.socio != null;
+  const socio = chiesto ? await collegaSocio(b.id, req.body.socio).catch(e => { console.error("Socio non collegato:", e.message); return null; }) : null;
+  res.json({ ok: true, code: b.code, socio, socioPerso: !!chiesto && !socio });
+}));
+
+// Soci cercati per nome: solo per chi entra da Gestione Contrada. La tabaccheria non vede l'elenco dei soci.
+const requireSoci = [requireAdmin, requireMaster, (req, res, next) => (sociPool ? next() : res.status(503).json({ error: "Collegamento con i soci non configurato." }))];
+app.get("/api/admin/soci", ...requireSoci, wrap(async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ soci: await cercaSoci(clean(req.query.q, 60)) });
+}));
+app.post("/api/admin/socio", ...requireSoci, wrap(async (req, res) => {
+  const { rows: [b] } = await pool.query(`SELECT id FROM bookings WHERE code = $1`, [clean(req.body.code, 20)]);
+  if (!b) return res.status(404).json({ error: "Prenotazione non trovata." });
+  if (req.body.togli) await pool.query(`DELETE FROM booking_soci WHERE booking_id = $1 AND numero = $2`, [b.id, Number(req.body.numero) || 0]);
+  else if (!await collegaSocio(b.id, req.body.numero)) return res.status(404).json({ error: "Socio non trovato." });
+  res.json({ ok: true });
 }));
 
 // Sposta una persona su un posto libero (solo da Gestione Contrada). Nome, biglietto, pagamento e intolleranze restano.

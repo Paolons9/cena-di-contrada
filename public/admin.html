@@ -20,6 +20,13 @@
   .tkbody{display:flex;gap:18px;margin-top:14px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x mandatory}
   .tkbody img{flex:none;height:calc(100vh - 110px);max-width:calc(100vw - 32px);object-fit:contain;background:#fff;border:1px solid #d7dee8;border-radius:10px;scroll-snap-align:center}
   .tkmail{margin-top:6px}
+  .soc{position:relative;margin-top:10px}
+  .soc ul{list-style:none;margin:4px 0 0;padding:0;border:1.5px solid var(--ln);border-radius:9px;background:var(--card);overflow:hidden}
+  .soc li+li{border-top:1px solid var(--ln)}
+  .soc li button{font:inherit;width:100%;min-height:46px;padding:10px 12px;border:0;background:none;color:var(--tx);text-align:left;cursor:pointer}
+  .soc li button:hover,.soc li button:focus-visible{background:var(--bg)}
+  .soc p{margin:6px 0 0}
+  .scelto{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 6px 6px 12px;border:1.5px solid var(--sel);border-radius:9px}
 
 </style>
 </head>
@@ -50,6 +57,7 @@
   <div class="top"><h2>Nuova vendita</h2><button class="close" data-close aria-label="Chiudi">×</button></div>
   <div class="row"><select id="all" style="flex:none;width:auto"><option value="">Tipo per tutti…</option></select></div>
   <div id="guests"></div>
+  <div class="soc" id="soc" hidden></div>
   <div class="row">
     <input id="em" type="email" inputmode="email" maxlength="160" placeholder="Email (facoltativa: per ricevere il biglietto)">
     <input id="ph" type="tel" inputmode="tel" maxlength="40" placeholder="Telefono (facoltativo)">
@@ -113,6 +121,39 @@ function renderTop() {
   fitBar();
 }
 
+// ---- Socio a cui mostrare i biglietti nell'app ----
+// Cerca mentre si scrive; `scelto(s)` riceve { numero, nome }
+function cercaSocio(el, scelto) {
+  el.innerHTML = `<label class="f" for="${el.id}q">Chi compra è socio? Cercalo per nome</label><input id="${el.id}q" type="search" autocomplete="off" placeholder="Nome e cognome (facoltativo)" maxlength="60"><p class="small muted" role="status">I biglietti gli compaiono nell'app dei contradaioli.</p><ul hidden></ul>`;
+  const q = el.querySelector("input"), ul = el.querySelector("ul"), p = el.querySelector("p"), di = p.textContent;
+  let giro = 0, attesa;
+  q.oninput = () => {
+    clearTimeout(attesa);
+    const io = ++giro, testo = q.value.trim();
+    ul.hidden = true; p.textContent = di;
+    if (testo.length < 3) return;
+    attesa = setTimeout(async () => {
+      try {
+        const { soci } = await api("/api/admin/soci?q=" + encodeURIComponent(testo));
+        if (io !== giro) return;
+        ul.innerHTML = soci.map((s, i) => `<li><button type="button" data-i="${i}">${esc(s.nome)}${s.nato ? ` <span class="muted">nato/a nel ${s.nato}</span>` : ""}</button></li>`).join("");
+        ul.hidden = !soci.length;
+        p.textContent = !soci.length ? "Nessun socio con questo nome." : soci.length === 8 ? "Ce ne sono altri: scrivi anche il cognome." : di;
+        ul.onclick = e => { const b = e.target.closest("button"); if (b) scelto(soci[b.dataset.i]); };
+      } catch (e) { if (io === giro) p.textContent = "Ricerca non riuscita. Puoi salvare lo stesso: il socio aggiunge il biglietto con il codice."; }
+    }, 250);
+  };
+}
+let socio = null;
+function renderSocio() {
+  const el = $("#soc");
+  el.hidden = !data.cercaSoci;
+  if (el.hidden) return;
+  if (!socio) return cercaSocio(el, s => { socio = s; renderSocio(); });
+  el.innerHTML = `<label class="f">Biglietti nell'app di</label><div class="scelto"><b>${esc(socio.nome)}</b><button type="button" class="g2">Cambia</button></div>`;
+  el.querySelector("button").onclick = () => { socio = null; renderSocio(); $("#socq").focus(); };
+}
+
 // ---- Nuova vendita ----
 function renderSheet() {
   const opts = data.tickets.map(t => `<option value="${t.id}">${esc(t.label)} · ${t.cents ? euro(t.cents) : "gratis"}</option>`).join("");
@@ -125,8 +166,8 @@ function open(id) { $(id).hidden = false; document.body.style.overflow = "hidden
 function closeAll() { $("#sheet").hidden = $("#dsheet").hidden = true; document.body.style.overflow = ""; focus = null; view.refresh(); renderTop(); }
 document.querySelectorAll("[data-close]").forEach(b => (b.onclick = closeAll));
 document.querySelectorAll(".sheet").forEach(s => s.addEventListener("click", e => { if (e.target === s) closeAll(); }));
-$("#next").onclick = () => { renderSheet(); ssay($("#smsg"), ""); open("#sheet"); };
-$("#clr").onclick = () => { sel.clear(); view.refresh(); renderTop(); };
+$("#next").onclick = () => { renderSheet(); renderSocio(); ssay($("#smsg"), ""); open("#sheet"); };
+$("#clr").onclick = () => { sel.clear(); socio = null; view.refresh(); renderTop(); };
 $("#guests").addEventListener("input", e => { const d = e.target.dataset; if (d.g) sel.get(d.g).guest = e.target.value; if (d.cel) sel.get(d.cel).cel = e.target.checked; if (d.lat) sel.get(d.lat).lat = e.target.checked; });
 $("#guests").addEventListener("change", e => { const id = e.target.dataset.t; if (id) { sel.get(id).ticket = e.target.value; renderSheet(); } });
 $("#guests").addEventListener("click", e => { const id = e.target.dataset.x; if (!id) return; sel.delete(id); if (!sel.size) return closeAll(); renderSheet(); });
@@ -137,9 +178,9 @@ $("#go").onclick = async () => {
   if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return ssay($("#smsg"), "L'email non sembra corretta: correggila o lasciala vuota.", 1);
   $("#go").disabled = true;
   try {
-    const done = await api("/api/admin/book", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim(), cel: !!s.cel, lat: !!s.lat })), email: em, phone: $("#ph").value, method: $("#pm").value });
-    say(`Salvata: ${sel.size} posti.` + (em && data.mail ? " Biglietto inviato per email." : ""));
-    sel.clear(); ["#em", "#ph"].forEach(s => ($(s).value = ""));
+    const done = await api("/api/admin/book", { seats: [...sel].map(([id, s]) => ({ id, ticket: s.ticket, guest: s.guest.trim(), cel: !!s.cel, lat: !!s.lat })), email: em, phone: $("#ph").value, method: $("#pm").value, socio: socio?.numero });
+    say(`Salvata: ${sel.size} posti.` + (em && data.mail ? " Biglietto inviato per email." : "") + (done.socio ? ` Nell'app di ${done.socio}.` : done.socioPerso ? " Il socio non è stato collegato: riprova toccando il posto." : ""), done.socioPerso);
+    sel.clear(); socio = null; ["#em", "#ph"].forEach(s => ($(s).value = ""));
     closeAll();
     showTicket(done.code);
   } catch (e) { ssay($("#smsg"), e.message, 1); }
@@ -162,6 +203,7 @@ function renderDetail() {
     <div>${esc(b.name)}${b.phone ? " · " + esc(b.phone) : ""}${b.email ? " · " + esc(b.email) : ""}</div>
     ${b.notes ? `<div class="muted small">Note: ${esc(b.notes)}</div>` : ""}
     <div class="muted small">${same.length} posti: ${same.map(seatName).join(", ")} · ${new Date(b.at).toLocaleString("it-IT")}</div>
+    ${data.cercaSoci ? `${(b.soci || []).map(s => `<div class="soc"><div class="scelto"><span>Nell'app di <b>${esc(s.nome)}</b></span><button type="button" class="g2" data-act="slega" data-n="${s.numero}">Togli</button></div></div>`).join("")}<div class="soc" id="dsoc"></div>` : ""}
     <div class="row">
       ${b.email && data.mail ? `<button class="g2" data-act="mail">Rimanda biglietto</button>` : ""}
       <button class="p" data-act="show">Mostra biglietto</button>
@@ -169,6 +211,10 @@ function renderDetail() {
       ${data.me.canMove ? `<button class="g2" data-act="move">Sposta su un altro posto</button>` : ""}
       <button class="g2 danger" data-act="rel">Libera questo posto</button>
     </div>`;
+  if (data.cercaSoci) cercaSocio($("#dsoc"), async s => {
+    try { await api("/api/admin/socio", { code: b.code, numero: s.numero }); ssay($("#dmsg"), `I biglietti compaiono nell'app di ${s.nome}.`); await load(true); renderDetail(); }
+    catch (err) { ssay($("#dmsg"), err.message, 1); }
+  });
 }
 $("#dbody").addEventListener("click", async e => {
   const act = e.target.dataset.act; if (!act) return;
@@ -182,6 +228,7 @@ $("#dbody").addEventListener("click", async e => {
       if (!confirm(`Liberare ${seatLong(focus)} (${b.guest || b.name})?${warn}`)) return;
       await api("/api/admin/release", { seat: focus }); say("Posto liberato."); closeAll(); return load(true);
     }
+    if (act === "slega") { await api("/api/admin/socio", { code: b.code, numero: Number(e.target.dataset.n), togli: true }); ssay(m, "Tolto dall'app."); }
     if (act === "mail") { await api("/api/admin/resend", { code: b.code }); ssay(m, "Biglietto rimandato a " + b.email + "."); }
   } catch (err) { return ssay(m, err.message, 1); }
   await load(true); renderDetail();
@@ -194,7 +241,7 @@ async function showTicket(code) {
     $("#tkev").textContent = t.event;
     const base = "/api/booking/" + encodeURIComponent(code);
     $("#tkbody").innerHTML = t.seats.map((s, i) => `<img src="${base}/ticket.png?n=${i}" alt="Biglietto tavolo ${esc(s.id.split("-")[0])} posto ${esc(s.id.split("-")[1])}">`).join("");
-    $("#tkmail").textContent = (t.seats.length > 1 ? t.seats.length + " biglietti: scorri di lato per vederli tutti. " : "") + (t.email ? "Biglietto anche via email a " + t.email : "");
+    $("#tkmail").textContent = (t.seats.length > 1 ? t.seats.length + " biglietti: scorri di lato per vederli tutti. " : "") + (t.email ? "Biglietto anche via email a " + t.email + ". " : "") + "Per i soci: nell'app, in I miei biglietti, si aggiunge con il codice " + t.code + ".";
     $("#tkpdf").href = "/api/booking/" + encodeURIComponent(code) + "/pdf";
     $("#tk").hidden = false; document.body.style.overflow = "hidden";
   } catch (e) { say(e.message, 1); }
