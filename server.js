@@ -142,7 +142,9 @@ async function migrate() {
   const fila = l => l.map(t => [t, LAYOUT.capacity(t)]);
   await pool.query(`INSERT INTO sala VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET dati = excluded.dati`, [JSON.stringify({
     evento: EVENT_NAME, quando: EVENT_WHEN, data: EVENT_DATE, url: BASE_URL, sinistra: fila(LAYOUT.LEFT), destra: fila(LAYOUT.RIGHT), orto: LAYOUT.ORTO_AFTER,
-    tipi: Object.fromEntries(TICKETS.map(t => [t.id, t.label])) })]);
+    tipi: Object.fromEntries(TICKETS.map(t => [t.id, t.label])),
+    // con questi l'app vende gli stessi biglietti del sito, allo stesso prezzo (sql/app-vendita.sql)
+    vendita: { biglietti: TICKETS.filter(t => t.online).map(t => ({ id: t.id, nome: t.label, centesimi: t.cents })), massimo: MAX_SEATS, chiude: CLOSES_AT } })]);
 }
 
 // Mostra i biglietti a un socio nell'app. Il nome si rilegge dall'archivio: dal tablet arriva solo il numero.
@@ -454,6 +456,13 @@ async function sendTicket(bookingId) {
   }
 }
 
+// I posti pagati dall'app dei contradaioli: l'app scrive direttamente nell'archivio, l'email con il biglietto parte da qui
+async function sendAppTickets() {
+  if (!mailer) return;
+  const { rows } = await pool.query(`SELECT id FROM bookings WHERE sold_group = 'App' AND status = 'paid' AND ticket_sent_at IS NULL AND email IS NOT NULL ORDER BY id LIMIT 5`);
+  for (const b of rows) await sendTicket(b.id);
+}
+
 const seatLabel = id => "Tavolo " + id.replace("-", " posto ");
 const sortSeats = a => a.sort((x, y) => { const [t1, n1] = x.split("-").map(Number), [t2, n2] = y.split("-").map(Number); return t1 - t2 || n1 - n2; });
 
@@ -746,5 +755,7 @@ app.use((err, req, res, next) => {
 
 migrate().then(() => {
   app.listen(PORT, () => console.log(`Pronto su ${BASE_URL} (pagamenti ${stripe ? "Stripe " + (/^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY) ? "LIVE" : "TEST") + (WEBHOOK_SECRET ? " con webhook" : " SENZA webhook") : "disattivati"}${ALLOW_UNPAID ? ", modalità prova" : ""}, email ${mailer ? "attive" : "disattivate"})`));
+  const appTickets = () => sendAppTickets().catch(e => console.error(e.message));
+  appTickets(); setInterval(appTickets, 600e3).unref();
   setInterval(() => purgeExpired().catch(e => console.error(e.message)), 60e3).unref();
 }).catch(e => { console.error("Migrazione fallita:", e); process.exit(1); });
