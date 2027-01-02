@@ -63,3 +63,5 @@ Chi entra dal pulsante "Cena di contrada" di Gestione Contrada (variabili `SSO_S
 ## Biglietti nell'app dei contradaioli
 
 L'app (repository `sito-contrada-pila`, cartella `area/`) mostra a ogni socio i suoi biglietti in "I miei biglietti". Li trova in tre modi: l'email della prenotazione è quella della sua tessera; chi ha venduto ha scelto il socio nella vendita (tabella `booking_soci`); il socio ha scritto il codice del biglietto nell'app. Legge direttamente questo archivio con l'accesso `area_biglietti`, che può solo chiamare le due funzioni di `sql/area.sql`. Celiachia e intolleranze non escono. La ricerca del socio c'è solo per chi entra da Gestione Contrada, non per la tabaccheria.
+
+Dall'app si possono anche scegliere e pagare i posti, con le funzioni di `sql/app-vendita.sql`: prezzi, tipi, massimo di posti e chiusura sono quelli di questo sito, che li scrive nella tabella `sala` a ogni avvio. Il pagamento lo apre l'app, con il suo avviso di Stripe. Nelle statistiche queste vendite sono il gruppo "App", e l'email con il biglietto parte da qui quando il sito è acceso.
